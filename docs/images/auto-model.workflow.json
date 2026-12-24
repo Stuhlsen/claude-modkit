@@ -1,0 +1,158 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "layout": {
+    "mode": "auto"
+  },
+  "meta": {
+    "title": "How auto-model picks model and effort",
+    "locale": "en",
+    "output": "auto-model.html",
+    "quality_profile": "showcase",
+    "legend": {
+      "mode": "hidden"
+    }
+  },
+  "lanes": [
+    {
+      "id": "you",
+      "label": "You"
+    },
+    {
+      "id": "mod",
+      "label": "auto-model"
+    },
+    {
+      "id": "claude",
+      "label": "Claude"
+    },
+    {
+      "id": "later",
+      "label": "Later messages in the same chat"
+    }
+  ],
+  "mainPath": [
+    "message",
+    "judge",
+    "first",
+    "both",
+    "work",
+    "subagents"
+  ],
+  "nodes": [
+    {
+      "id": "message",
+      "lane": "you",
+      "type": "external",
+      "label": "Your message",
+      "sublabel": "any language"
+    },
+    {
+      "id": "limit",
+      "lane": "you",
+      "type": "security",
+      "label": "App setting",
+      "sublabel": "your largest model"
+    },
+    {
+      "id": "judge",
+      "lane": "mod",
+      "type": "messagebus",
+      "label": "Haiku judges",
+      "sublabel": "about 1 second"
+    },
+    {
+      "id": "first",
+      "lane": "mod",
+      "type": "backend",
+      "label": "New chat?",
+      "sublabel": "first real task"
+    },
+    {
+      "id": "both",
+      "lane": "mod",
+      "type": "backend",
+      "label": "Model + effort",
+      "sublabel": "e.g. Sonnet, Low"
+    },
+    {
+      "id": "effort",
+      "lane": "later",
+      "type": "database",
+      "label": "Effort only",
+      "sublabel": "model stays"
+    },
+    {
+      "id": "work",
+      "lane": "claude",
+      "type": "cloud",
+      "label": "Claude works",
+      "sublabel": "with that pick"
+    },
+    {
+      "id": "subagents",
+      "lane": "claude",
+      "type": "cloud",
+      "label": "Subagents",
+      "sublabel": "each gets its own"
+    }
+  ],
+  "edges": [
+    {
+      "id": "send",
+      "from": "message",
+      "to": "judge",
+      "label": "send",
+      "variant": "emphasis"
+    },
+    {
+      "id": "judged",
+      "from": "judge",
+      "to": "first",
+      "label": "how hard?",
+      "variant": "emphasis"
+    },
+    {
+      "id": "yes",
+      "from": "first",
+      "to": "both",
+      "label": "yes",
+      "variant": "emphasis"
+    },
+    {
+      "id": "no",
+      "from": "first",
+      "to": "effort",
+      "label": "no",
+      "role": "branch"
+    },
+    {
+      "id": "cap",
+      "from": "limit",
+      "to": "both",
+      "label": "upper limit",
+      "variant": "dashed"
+    },
+    {
+      "id": "run-both",
+      "from": "both",
+      "to": "work",
+      "label": "start",
+      "variant": "emphasis"
+    },
+    {
+      "id": "run-effort",
+      "from": "effort",
+      "to": "work",
+      "label": "go on"
+    },
+    {
+      "id": "spawn",
+      "from": "work",
+      "to": "subagents",
+      "label": "hand out",
+      "variant": "emphasis"
+    }
+  ],
+  "cards": []
+}

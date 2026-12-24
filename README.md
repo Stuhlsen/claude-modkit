@@ -47,16 +47,10 @@ On macOS, Linux or Git Bash, [`setup.sh`](setup.sh) does all of it in one go, an
 
 Most people leave the model picker on the strongest model and pay for it with their usage limits, even for "rename this file". auto-model looks at each message first and decides what the work needs.
 
-```mermaid
-flowchart LR
-    A[Your message] --> B[Haiku judges<br>how hard the work is]
-    B --> C{First message<br>of the chat?}
-    C -- yes --> D[Pick model<br>and effort]
-    C -- no --> E[Pick effort only]
-    D --> F[Claude works]
-    E --> F
-    F --> G[Subagents get their own<br>model and effort]
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/auto-model-dark.svg">
+  <img alt="Haiku judges your message. The first real task of a chat gets a model and an effort, never above the model set in the app. Later messages only change the effort. Claude then works with that pick, and every subagent gets its own." src="docs/images/auto-model-light.svg">
+</picture>
 
 - **It never goes above your choice.** The model set in the app is the upper limit.
 - **You stay in charge.** Change model or effort in the app, and that holds for the chat.
@@ -130,6 +124,7 @@ If this helped you, a star helps others find it.
 **Mods**
 - [zycck/claude-mods](https://github.com/zycck/claude-mods): plan-progress by Kirill Serditov, MIT license
 - [scasella/claude-flightdeck](https://github.com/scasella/claude-flightdeck): flightdeck by Stephen Casella, MIT license
+- [tt-a1i/archify](https://github.com/tt-a1i/archify): draws the auto-model diagram ([source](docs/images/auto-model.workflow.json))
 - [HeyCubit/effortless](https://github.com/HeyCubit/effortless): showed that letting Claude choose the effort is a good idea. auto-model is written from scratch.
 
 **Official documentation**

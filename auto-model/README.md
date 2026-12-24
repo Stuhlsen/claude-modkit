@@ -12,6 +12,11 @@ Picks the model for each chat and the effort for each message, so easy work does
 
 Before Claude starts, Haiku, the smallest Claude model, reads your message and judges how hard the work is that it sets off. Not how long it is: a short "yes, build it" counts as whatever Claude proposed just before.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../docs/images/auto-model-dark.svg">
+  <img alt="Haiku judges your message. The first real task of a chat gets a model and an effort, never above the model set in the app. Later messages only change the effort. Claude then works with that pick, and every subagent gets its own." src="../docs/images/auto-model-light.svg">
+</picture>
+
 | Moment | What happens |
 |---|---|
 | First clear message of a chat | Model **and** effort are picked. A plain "hi" settles nothing yet. |
@@ -20,6 +25,8 @@ Before Claude starts, Haiku, the smallest Claude model, reads your message and j
 | Claude starts a built-in subagent | It gets a model and effort that fit its part of the work. |
 | Haiku is unsure | Your model stays, and the effort goes up one level. |
 | Haiku does not answer | Your own settings hold. |
+
+**"I only ever see the effort change."** That is normal inside one chat. The model is picked with the first real task, so you see another model when you start a **new** chat with an easy task, and on subagents.
 
 **Why the model changes only once:** every model has its own prompt cache. A switch in the middle of a chat makes Claude [read the whole conversation again](https://code.claude.com/docs/en/prompt-caching#switching-models), which can cost more than the smaller model saves. An effort change [keeps the cache](https://code.claude.com/docs/en/prompt-caching#changing-effort-level) on current models. On older ones the mod leaves the effort alone.
 
