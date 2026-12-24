@@ -110,9 +110,23 @@ claude plugin update auto-model@stuhlsen-mods
 claude plugin uninstall auto-model@stuhlsen-mods
 ```
 
+## Where the mods run
+
+What counts is **where Claude works**, not the device you look at. A cloud session works on a server, so the mods on your computer are not there, even if you open the session on that computer.
+
+| Session | Do the mods run? |
+|---|---|
+| Local session | Yes, the ones installed on that computer |
+| Local session, steered from your phone or browser with [Remote Control](https://code.claude.com/docs/en/remote-control) | Yes, but markers and panes only show on the computer |
+| [Cloud session](https://code.claude.com/docs/en/claude-code-on-the-web), opened on any device | Not the ones installed on your computer |
+| Cloud session [pulled into a terminal](https://code.claude.com/docs/en/claude-code-on-the-web#from-cloud-to-terminal) with `claude --teleport` | Yes, the ones installed on that computer. From then on it is a separate local copy |
+| SSH session | Not the ones installed only on your computer |
+| WSL session in the desktop app | No |
+
+A cloud session can load plugins that you [add to your claude.ai account](https://code.claude.com/docs/en/plugins/install#install-a-plugin). We have not tested these mods there, and what they draw may be missing. See also the official list of [where mods run](https://code.claude.com/docs/en/plugins/mods/overview#where-mods-run).
+
 ## Good to know
 
-- **Made for local sessions.** Mods installed on your computer do not run in [cloud sessions or WSL sessions](https://code.claude.com/docs/en/desktop#install-plugins), nor on the other machine in [SSH sessions](https://code.claude.com/docs/en/plugins/mods/overview#where-mods-run).
 - **Tested on** Windows 11 with Claude Code 2.1.355 (desktop app) and 2.1.308 (terminal). Reports from macOS and Linux are welcome.
 - **Nothing happens after installing?** Type `/reload-plugins`. If that does not help, see [Why a mod does nothing](https://code.claude.com/docs/en/plugins/mods/troubleshoot#find-out-why-a-mod-does-nothing).
 
