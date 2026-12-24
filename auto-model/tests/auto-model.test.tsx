@@ -12,7 +12,7 @@ const USAGE = { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 0, 
 
 /** The engine beneath the mod: what the judge answers, what the app is set to, what each request went out as. */
 function world(on: any, start: { answer?: string | null; model?: string; history?: any[]; store?: Record<string, unknown> } = {}) {
-  const w = { answer: start.answer === undefined ? answer('sonnet', 'low') : start.answer, model: start.model ?? 'claude-opus-5-6', history: start.history ?? [], agents: [] as any[], questions: [] as any[], steps: [] as any[], spawns: [] as any[], toasts: [] as string[], hasIds: false }
+  const w = { answer: start.answer === undefined ? answer('sonnet', 'low') : start.answer, model: start.model ?? 'claude-opus-5-6', history: start.history ?? [], agents: [] as any[], questions: [] as any[], steps: [] as any[], spawns: [] as any[], toasts: [] as string[], hasIds: false, reply: '' }
   mock.clock(on, { now: 1000 })
   mock.store(on, start.store ?? {})
   on('command.register', () => ({ value: { command: 'auto-model' } }))
@@ -32,7 +32,7 @@ function world(on: any, start: { answer?: string | null; model?: string; history
   on('turn.step', async function* (_: any, e: any) {
     w.steps.push(e)
     yield { kind: 'stop', stopReason: 'end_turn', usage: null }
-    return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: 'end_turn', usage: null }
+    return { turnId: e.turnId, index: e.index, answer: w.reply, toolUses: [], stopReason: 'end_turn', usage: null }
   })
   return w
 }
@@ -439,4 +439,28 @@ test('history: without a pane the same comes as text', async ($, on) => {
   expect(await command($, 'history')).toMatch(/No picks yet/)
   await send($, 'Write tests')
   expect(await command($, 'history')).toMatch(/"Write tests": Sonnet · Low/)
+})
+
+test('marker: a picture without text shows its pick above the reply, a text message does not', async ($, on) => {
+  const w = world(on)
+  engine(on)
+  await start($)
+  const reply = async (text: string) => {
+    const ui = await $.ui.mount({ plugin: 'auto-model', component: 'AssistantMessage', requestId: 'msg_1', surface: 'desktop', props: { text, isFirstOfReply: true } } as any)
+    const found = [await textOf(ui, /engine row/), await textOf(ui, /Sonnet/)]
+    await ui.unmount()
+    return found
+  }
+  w.reply = 'I see a cat.'
+  await send($, '', { attachments: [{ kind: 'image' }] })
+  await step($)
+  w.reply = 'Here is more.'
+  await step($, { index: 1 })
+  expect(await reply('I see a cat.')).toEqual(['engine row', 'Sonnet · Low'])
+  expect(await reply('Here is more.')).toEqual(['engine row', null])
+  await end($)
+  w.reply = 'Tests are written.'
+  await send($, 'Write tests')
+  await step($)
+  expect(await reply('Tests are written.')).toEqual(['engine row', null])
 })

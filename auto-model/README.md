@@ -43,7 +43,7 @@ Chats use Sonnet or larger by default. Subagents may use Haiku.
 
 ## See what ran
 
-- **Under each message** a small marker shows the model and effort that were picked, and what changed: `effort raised · Sonnet · High`. Subagents get one on their own row.
+- **Under each message** a small marker shows the model and effort that were picked, and what changed: `effort raised · Sonnet · High`. Subagents get one on their own row. For a message that is only a picture, the marker sits above the reply.
 - **`/auto-model history`** opens a pane with your latest chats. Each bar is one message in the color of its model, and wider means more effort. That shows at a glance whether smaller models get used.
 
 Messages from before the mod was installed have no marker.
@@ -90,7 +90,7 @@ You find them in the plugin's settings.
 ## Privacy
 
 - **Sent:** your message and the last exchange go to Haiku, through Claude Code and your own Claude account. Nobody else gets them.
-- **Stored on your computer:** time, session id, the message's id, the first 60 characters of the message, the pick with its reason, the use, your rating, and signs of a wrong pick (you changed the model or effort, asked again, or interrupted). Entries are kept for about 90 days, less with very heavy use.
+- **Stored on your computer:** time, session id, the message's id, for a picture without text a fingerprint of the reply, the first 60 characters of the message, the pick with its reason, the use, your rating, and signs of a wrong pick (you changed the model or effort, asked again, or interrupted). Entries are kept for about 90 days, less with very heavy use.
 - **Masking:** what looks like a password or key is masked before it is stored. That does not catch every form.
 
 ## Limits

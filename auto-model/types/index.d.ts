@@ -25,6 +25,8 @@ export type Shown = {
   id: string
   /** The transcript row it belongs to: a message's id, a subagent's call; '' until known. */
   row: string
+  /** The reply's fingerprint, for a message without text: the app draws nothing of ours on that one. */
+  reply: string
   kind: 'chat' | 'subagent'
   text: string
   model: string

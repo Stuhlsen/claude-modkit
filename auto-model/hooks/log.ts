@@ -13,6 +13,8 @@ export type Entry = {
   kind: Kind
   /** The transcript row: the message's id, or the call that started the subagent. */
   row?: string
+  /** A fingerprint of the reply's opening, kept only for a message without text (a picture alone). */
+  reply?: string
   text: string
   model: string
   effort: string

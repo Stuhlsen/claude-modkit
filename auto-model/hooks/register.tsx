@@ -9,7 +9,7 @@ import {
 } from './logic'
 import { effortName, pickLine, pickOf, ratingName, remarks, report } from './report'
 import { textsFor, verb, type Texts } from './texts'
-import { chatsOf, colorOf, countOf, fromEntries, MODELS_SHOWN, pickFor, widthOf, withEntry } from './view'
+import { chatsOf, colorOf, countOf, fingerprint, fromEntries, MODELS_SHOWN, pickFor, pickForReply, widthOf, withEntry } from './view'
 
 const EMPTY: Chat = {
   model: null, isSettled: false, effort: null, reason: '', prompts: 0, appModel: '', appEffort: '', isEffortByHand: false, suggestion: null, isJudging: false,
@@ -76,6 +76,15 @@ async function tieToRow($: EngineInterface, id: string) {
     await amend($, id, x => ({ ...x, row }))
     return
   }
+}
+
+/** A picture alone has no row the app would let a mod draw on: its marker goes above the reply. */
+async function tieToReply($: EngineInterface, id: string, answer: string) {
+  const reply = fingerprint(answer)
+  const pick = (await read($, shown)).find(s => s.id === id)
+  if (!reply || !pick || pick.text || pick.reply) return
+  await update($, shown, list => list.map(s => (s.id === id ? { ...s, reply } : s)))
+  await amend($, id, x => ({ ...x, reply }))
 }
 
 async function openHistory($: EngineInterface, t: Texts): Promise<string> {
@@ -355,7 +364,10 @@ export const register: Register = (on, options) => {
     }
     const model = c.model ? alias(c.model, e.model) : e.model
     const maySet = c.effort !== null && !c.isEffortByHand && e.effort !== undefined && canSwitchEffort(model)
-    return yield* next(model === e.model && !maySet ? e : { ...e, model, ...(maySet && c.effort ? { effort: c.effort } : {}) })
+    const judged = running
+    const done = yield* next(model === e.model && !maySet ? e : { ...e, model, ...(maySet && c.effort ? { effort: c.effort } : {}) })
+    if (judged !== null) await tieToReply($, judged, done.answer ?? '').catch(() => undefined)
+    return done
   })
 
   on('turn.complete', async ($, e, next) => {
@@ -417,6 +429,24 @@ export const register: Register = (on, options) => {
             <Text color="#ffffff" size="caption">{`${pick.model} · ${effortName(t, pick.effort)}`}</Text>
           </Box>
         </Box>
+      </Box>
+    )
+  })
+
+  on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
+    const pick = pickForReply(await read($, shown), e.props.text)
+    if (!pick) return next(e)
+    const below = await next(e)
+    const { Box, Text } = $.ui.resolve(e)
+    return (
+      <Box flexDirection="column" gap={1}>
+        <Box flexDirection="row" alignItems="center" gap={1}>
+          <Box backgroundColor={colorOf(pick.model)} paddingX={1}>
+            <Text color="#ffffff" size="caption">{`${pick.model} · ${effortName(t, pick.effort)}`}</Text>
+          </Box>
+          <Text dimColor size="caption">{t.changes[pick.change]}</Text>
+        </Box>
+        {below ?? <Text>{''}</Text>}
       </Box>
     )
   })

@@ -91,7 +91,7 @@ A mod is code that runs with your permissions. Anthropic's advice is to [install
 
 | Mod | Reviewed version | Network | Reads | Changes |
 |---|---|---|---|---|
-| auto-model | 0.4.0, in this repository | Haiku requests through Claude Code, on your own plan | your message and the last exchange | model and effort of a request |
+| auto-model | 0.4.1, in this repository | Haiku requests through Claude Code, on your own plan | your message and the last exchange | model and effort of a request |
 | plan-progress | [`aa1c260`](https://github.com/zycck/claude-mods/tree/aa1c260a1fd0f73f7845262ac0937ed21832793a) (1.0.0) | a version check at the GitHub API, which you can turn off | the plan Claude sends it, subagent activity, your system language and theme (through small system commands) | adds a tool and a short instruction for Claude. Its **Update** button runs `claude plugin update`. |
 | flightdeck | [`626cc0b`](https://github.com/scasella/claude-flightdeck/tree/626cc0b46d417f81bbff9f5ba3b49abaf8912a85) (0.6.2) | none | tool calls, prompts, subagent answers, for display | nothing |
 
