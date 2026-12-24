@@ -4,7 +4,7 @@ Three mods for Claude Code that make the **Code tab of the Claude desktop app** 
 
 | Mod | What you get | Made by |
 |---|---|---|
-| **[auto-model](#auto-model)** | Claude picks a fitting model for each chat and the right effort for each message | this repository |
+| **[auto-model](#auto-model)** | Every message gets a model and an effort that fit the work | this repository |
 | **[plan-progress](#plan-progress)** | A live progress bar above the prompt box, so you see how far a task is | [zycck](https://github.com/zycck/claude-mods) |
 | **[flightdeck](#flightdeck)** | A side pane with model, context, cost, permission checks and subagents | [scasella](https://github.com/scasella/claude-flightdeck) |
 
@@ -53,8 +53,9 @@ Most people leave the model picker on the strongest model and pay for it with th
 </picture>
 
 - **It never goes above your choice.** The model set in the app is the upper limit.
+- **It can change its mind.** A chat moves up to a larger model as soon as a task needs it, and down again only [where that is cheap](auto-model/README.md#what-it-does).
 - **You stay in charge.** Change model or effort in the app, and that holds for the chat.
-- **When unsure, it plays safe** and keeps the model you set.
+- **When unsure, it does not switch.** The chat keeps its model, and you get a suggestion if a larger one might fit better.
 - **It can learn from you.** `/auto-model too-weak` marks a wrong pick, `/auto-model report` shows how well it does.
 
 The footer shows the current pick, for example `Auto: Sonnet · Low`. Click it to turn the mod off or on. A marker under each message shows what ran, and `/auto-model history` opens a pane with the models of your latest chats.
@@ -81,7 +82,7 @@ Type `/flightdeck` to open a pane that shows what is going on: model and effort,
 
 *Screenshot by [scasella](https://github.com/scasella/claude-flightdeck), MIT license. It shows the terminal version. The desktop app draws the same content in its own style.*
 
-By default the pane opens with every session. If you prefer to open it yourself, turn off **Open on start** in the plugin's settings.
+By default the pane opens with every session. If you prefer to open it yourself, turn off **Open on start** in the plugin's settings. `setup.sh` does that for you.
 
 Together with auto-model it shows the model that really runs, not the one set in the app.
 
@@ -91,7 +92,7 @@ A mod is code that runs with your permissions. Anthropic's advice is to [install
 
 | Mod | Reviewed version | Network | Reads | Changes |
 |---|---|---|---|---|
-| auto-model | 0.5.0, in this repository | Haiku requests through Claude Code, on your own plan | your message and the last exchange | model and effort of a request |
+| auto-model | 0.5.0, in this repository | Haiku requests through Claude Code, on your own plan | your message, the last exchange and the tasks given to subagents | model and effort of a request |
 | plan-progress | [`aa1c260`](https://github.com/zycck/claude-mods/tree/aa1c260a1fd0f73f7845262ac0937ed21832793a) (1.0.0) | a version check at the GitHub API, which you can turn off | the plan Claude sends it, subagent activity, your system language and theme (through small system commands) | adds a tool and a short instruction for Claude. Its **Update** button runs `claude plugin update`. |
 | flightdeck | [`626cc0b`](https://github.com/scasella/claude-flightdeck/tree/626cc0b46d417f81bbff9f5ba3b49abaf8912a85) (0.6.2) | none | tool calls, prompts, subagent answers, for display | nothing |
 
@@ -111,7 +112,7 @@ claude plugin uninstall auto-model@stuhlsen-mods
 
 ## Good to know
 
-- **Local sessions only.** Plugins from your computer are [not available in cloud sessions or WSL sessions](https://code.claude.com/docs/en/desktop#install-plugins).
+- **Made for local sessions.** Mods installed on your computer do not run in [cloud sessions or WSL sessions](https://code.claude.com/docs/en/desktop#install-plugins), nor on the other machine in [SSH sessions](https://code.claude.com/docs/en/plugins/mods/overview#where-mods-run).
 - **Tested on** Windows 11 with Claude Code 2.1.355 (desktop app) and 2.1.308 (terminal). Reports from macOS and Linux are welcome.
 - **Nothing happens after installing?** Type `/reload-plugins`. If that does not help, see [Why a mod does nothing](https://code.claude.com/docs/en/plugins/mods/troubleshoot#find-out-why-a-mod-does-nothing).
 

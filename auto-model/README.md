@@ -24,8 +24,8 @@ Before Claude starts, Haiku, the smallest Claude model, reads your message and j
 | The task outgrows the model | The chat moves **up** at once, for example from Sonnet to Opus. If Haiku is not sure enough, you get a suggestion instead: `→ Opus?` |
 | The chat was compacted, or paused for over an hour | If the work at hand is easy, the chat moves **down** again. |
 | Claude starts a built-in subagent | It gets a model and effort that fit its part of the work. |
-| Haiku is unsure | Your model stays, and the effort goes up one level. |
-| Haiku does not answer | Your own settings hold. |
+| Haiku is unsure | The chat's model stays. A low or medium effort goes up one level. |
+| Haiku does not answer | The chat's model stays, and the effort set in the app holds. |
 
 **"I only ever see the effort change."** That is normal inside one chat. You see another model when you start a **new** chat with an easy task, and on subagents.
 
@@ -54,7 +54,7 @@ Messages from before the mod was installed have no marker.
 - The model set in the app is the **upper limit**. Set it to the strongest one you are willing to use.
 - Change the model or the effort in the app, and it holds for that chat. The mod then only suggests a larger model. `/auto-model on` hands both back.
 - A model or effort set for a particular subagent stays.
-- Click `Auto: …` in the footer, or type `/auto-model off`, to turn the mod off in all chats.
+- Click `Auto: …` in the footer, or type `/auto-model off`, to turn the mod off in this chat and all new ones. Other chats that are already open keep it until you turn it off there.
 
 ## Commands
 
@@ -76,7 +76,7 @@ You find them in the plugin's settings.
 
 | Setting | Default | Meaning |
 |---|---|---|
-| Language | `en` | `en` or `de`. In German the commands also work as `an`, `aus`, `wechseln`, `zu-schwach` and so on. |
+| Language | `en` | `en` or `de`. It sets the language of the mod's texts. The German commands (`an`, `aus`, `wechseln`, `zu-schwach` and so on) work with both. |
 | Lowest effort | `low` | the mod never picks less |
 | Highest effort | `xhigh` | the mod never picks more |
 | Smallest model for chats | `sonnet` | `haiku`, `sonnet` or `opus` |
@@ -87,17 +87,18 @@ You find them in the plugin's settings.
 - **Time:** about one second before each message.
 - **Usage:** one short Haiku request per message and per steered subagent. At API list prices that is well below a tenth of a cent.
 - **Savings:** they depend on your work, so there is no promise here. `/auto-model report` compares your use with the same tokens on the model set in the app. That is a rough estimate, because another model would have written a different amount.
+- **Changing the model has a price:** the new model reads the whole chat once. The report shows what that cost.
 
 ## Privacy
 
-- **Sent:** your message and the last exchange go to Haiku, through Claude Code and your own Claude account. Nobody else gets them.
-- **Stored on your computer:** time, session id, the message's id, for a picture without text a fingerprint of the reply, the first 60 characters of the message, the pick with its reason, the model set in the app, model changes, the use, your rating, and signs of a wrong pick (you changed the model or effort, asked again, or interrupted). Entries are kept for about 90 days, less with very heavy use.
+- **Sent:** your message, the last exchange and the tasks given to subagents go to Haiku, through Claude Code and your own Claude account. Nobody else gets them.
+- **Stored on your computer:** time, session id, the message's id, for a picture without text a fingerprint of the reply, the first 60 characters of the message or of a subagent's short task description, the pick with its reason, the model set in the app, model changes, the use, your rating, and signs of a wrong pick (you changed the model or effort, asked again, or interrupted). Entries are kept for about 90 days, less with very heavy use.
 - **Masking:** what looks like a password or key is masked before it is stored. That does not catch every form.
 
 ## Limits
 
 - The app's model picker keeps showing your own setting. The footer shows what really runs.
-- A chat that was already open when you installed the mod starts on the app's model. A resumed chat goes on with the model it had.
+- A chat that was already open when you installed the mod starts on the app's model. A resumed chat goes on with the model it had, unless you changed the model in the app or the break was longer than an hour and the next task is easy.
 - The judge can be wrong. It passes its 18 samples, but those were chosen by us and your work is different.
 - Subagents that come from other plugins are left alone.
 

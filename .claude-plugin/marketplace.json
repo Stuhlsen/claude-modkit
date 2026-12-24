@@ -6,7 +6,7 @@
     {
       "name": "auto-model",
       "source": "./auto-model",
-      "description": "Picks the model for each chat and the effort for each message automatically"
+      "description": "Picks a model and an effort that fit the work, automatically"
     },
     {
       "name": "plan-progress",
