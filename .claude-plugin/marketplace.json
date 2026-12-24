@@ -1,0 +1,6 @@
+{
+  "name": "eigene-mods",
+  "owner": { "name": "Stuhlsen" },
+  "metadata": { "description": "Eigene Mods für Claude Code" },
+  "plugins": [{ "name": "auto-modell", "source": "./auto-modell", "description": "Wählt Modell und Effort automatisch" }]
+}
