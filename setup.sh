@@ -20,6 +20,7 @@ main() {
   mod "$installed" auto-model
   mod "$installed" plan-progress
   mod "$installed" flightdeck --config openOnStart=false --config statusLine=false
+  mod "$installed" catch-me-up --config open_on_start=false
 
   mkdir -p "$config"
   if [ -f "$config/CLAUDE.md" ] && grep -q "plan_progress" "$config/CLAUDE.md"; then

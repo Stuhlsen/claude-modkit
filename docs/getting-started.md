@@ -35,7 +35,7 @@ Claude asks before it does certain things, depending on the permission mode you 
 1. **New task, new chat.** Claude sends the whole conversation along with every step. Old topics cost you without helping.
 2. **Say what "done" looks like.** One clear message beats five corrections.
 3. **Do not use the strongest model for everything.** Renaming files does not need Opus. [auto-model](../auto-model/README.md) takes care of that.
-4. **Think twice before you pick up an old chat.** After a longer break Claude has to read all of it again. For a new topic, start fresh.
+4. **Think twice before you pick up an old chat.** After a longer break Claude has to read all of it again. For a new topic, start fresh. To go on with the old one, [catch-me-up](../README.md#catch-me-up) can give you a summary to paste into a new chat.
 
 ## Your first mod
 
@@ -45,7 +45,7 @@ Start with **plan-progress**: you see at once what it does, and it does not chan
 2. Type `/reload-plugins`.
 3. Give Claude a task with several steps. A bar appears above the prompt box.
 
-Then add auto-model to save usage. flightdeck is worth it when you want to watch closely or work with many subagents.
+Then add auto-model to save usage. flightdeck is worth it when you want to watch closely or work with many subagents. catch-me-up helps when you often return to a chat after a break.
 
 ## Read on
 

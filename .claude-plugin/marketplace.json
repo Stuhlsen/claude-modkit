@@ -26,6 +26,15 @@
         "sha": "626cc0b46d417f81bbff9f5ba3b49abaf8912a85"
       },
       "description": "A side pane with model, cost, permission checks and subagents (by scasella, reviewed 2026-12-24)"
+    },
+    {
+      "name": "catch-me-up",
+      "source": {
+        "source": "github",
+        "repo": "oliverow/catch-me-up",
+        "sha": "3da934daa0843018dd792dacc3d5c6f41a0044ca"
+      },
+      "description": "A side pane with a running summary of the chat (by oliverow, reviewed 2026-12-24)"
     }
   ]
 }

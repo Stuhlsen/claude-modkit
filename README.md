@@ -1,12 +1,13 @@
 # claude-modkit
 
-Three mods for Claude Code that make the **Code tab of the Claude desktop app** easier to follow and easier on your usage. One catalog, plain instructions, no terminal needed.
+Four mods for Claude Code that make the **Code tab of the Claude desktop app** easier to follow and easier on your usage. One catalog, plain instructions, no terminal needed.
 
 | Mod | What you get | Made by |
 |---|---|---|
 | **[auto-model](#auto-model)** | Every message gets a model and an effort that fit the work | this repository |
 | **[plan-progress](#plan-progress)** | A live progress bar above the prompt box, so you see how far a task is | [zycck](https://github.com/zycck/claude-mods) |
 | **[flightdeck](#flightdeck)** | A side pane with model, context, cost, permission checks and subagents | [scasella](https://github.com/scasella/claude-flightdeck) |
+| **[catch-me-up](#catch-me-up)** | A side pane that sums up the chat, so you find your way back after a break | [oliverow](https://github.com/oliverow/catch-me-up) |
 
 New to Claude Code? Start with **[Getting started](docs/getting-started.md)**. It explains the app, models, effort and mods in plain words.
 
@@ -35,6 +36,7 @@ claude plugin marketplace add Stuhlsen/claude-modkit
 claude plugin install auto-model@stuhlsen-mods
 claude plugin install plan-progress@stuhlsen-mods
 claude plugin install flightdeck@stuhlsen-mods
+claude plugin install catch-me-up@stuhlsen-mods
 ```
 
 On macOS, Linux or Git Bash, [`setup.sh`](setup.sh) does all of it in one go, and updates everything when you run it again. It also adds the [progress bar rule](rules/progress-bars.md) to your `~/.claude/CLAUDE.md`.
@@ -114,6 +116,21 @@ By default the pane opens with every session. If you prefer to open it yourself,
 
 Together with auto-model it shows the model that really runs, not the one set in the app.
 
+### catch-me-up
+
+You come back to a chat after lunch, or after a week, and no longer know where you were. Type `/catch-me-up` and a pane tells you: why the chat started, what was done, what came out of it, where things stand and what is waiting for you.
+
+- **It keeps itself up to date.** After each answer in which Claude used a tool, Haiku updates the summary. **Refresh** does it right away, **Rebuild** starts over.
+- **It saves usage after a long break.** Picking up an old, long chat makes Claude read all of it again. Click **Copy** instead, start a new chat and paste the summary there. Read it first, because a summary can leave something out.
+- **It speaks your language.** Set **Language** in the plugin's settings, for example to `German`.
+- **It can wait until you ask.** Turn off **Update the summary after each turn**, and nothing is sent to Haiku until you type `/catch-me-up` or press a button in the pane.
+
+What it costs: one short Haiku request per update, on your own plan.
+
+By default the pane opens with every session. Turn off **Open the pane when a session starts** if you prefer to open it yourself. `setup.sh` does that for you.
+
+**Together with flightdeck:** Claude Code shows [one mod pane at a time](https://github.com/anthropics/claude-code/issues/103696) and turns the others into tabs. Switch with `/flightdeck` and `/catch-me-up`.
+
 ## Is this safe?
 
 A mod is code that runs with your permissions. Anthropic's advice is to [install mods only from people you trust](https://code.claude.com/docs/en/plugins/mods/overview#decide-whether-to-trust-a-mod), and that includes this repository. Here is what we checked, so you can decide for yourself:
@@ -123,8 +140,9 @@ A mod is code that runs with your permissions. Anthropic's advice is to [install
 | auto-model | 0.5.0, in this repository | Haiku requests through Claude Code, on your own plan | your message, the last exchange and the tasks given to subagents | model and effort of a request |
 | plan-progress | [`aa1c260`](https://github.com/zycck/claude-mods/tree/aa1c260a1fd0f73f7845262ac0937ed21832793a) (1.0.0) | a version check at the GitHub API, which you can turn off | the plan Claude sends it, subagent activity, your system language and theme (through small system commands) | adds a tool and a short instruction for Claude. Its **Update** button runs `claude plugin update`. |
 | flightdeck | [`626cc0b`](https://github.com/scasella/claude-flightdeck/tree/626cc0b46d417f81bbff9f5ba3b49abaf8912a85) (0.6.2) | none | tool calls, prompts, subagent answers, for display | nothing |
+| catch-me-up | [`3da934d`](https://github.com/oliverow/catch-me-up/tree/3da934daa0843018dd792dacc3d5c6f41a0044ca) (0.3.2) | Haiku requests through Claude Code, on your own plan | your messages, Claude's answers, shortened tool calls and results, and the output of three read-only Git commands | nothing in the chat. It keeps the summaries of the last 100 chats on your computer, unencrypted. |
 
-- **Pinned versions.** The two mods from other authors are not copied. The [catalog](.claude-plugin/marketplace.json) points to the exact commit that was reviewed, so a new version cannot reach you unnoticed through this catalog.
+- **Pinned versions.** The three mods from other authors are not copied. The [catalog](.claude-plugin/marketplace.json) points to the exact commit that was reviewed, so a new version cannot reach you unnoticed through this catalog.
 - **What "reviewed" means.** The code was read with the help of Claude, looking for network access, started programs, file access and changes to prompts or permissions. It is not a professional security audit.
 - **Check it yourself.** `claude plugin validate <folder>` lists what a mod hooks into and calls, without running it.
 
@@ -155,7 +173,7 @@ A cloud session can load plugins that you [add to your claude.ai account](https:
 
 ## Good to know
 
-- **Tested on** Windows 11 with Claude Code 2.1.355 (desktop app) and 2.1.308 (terminal). On macOS 27.2.1 with Claude Code 2.1.355 (desktop app), a first check on 2026-12-24 showed that all three mods install, load and draw; longer use is still to come. Reports from macOS and Linux are welcome.
+- **Tested on** Windows 11 with Claude Code 2.1.355 (desktop app) and 2.1.308 (terminal). On macOS 27.2.1 with Claude Code 2.1.355 (desktop app), a first check on 2026-12-24 showed that auto-model, plan-progress and flightdeck install, load and draw; longer use is still to come. catch-me-up is new here and so far only tried on Windows. Reports from macOS and Linux are welcome.
 - **Nothing happens after installing?** Type `/reload-plugins`. If that does not help, see [Why a mod does nothing](https://code.claude.com/docs/en/plugins/mods/troubleshoot#find-out-why-a-mod-does-nothing).
 
 Something is wrong or unclear? [Open an issue](https://github.com/Stuhlsen/claude-modkit/issues). Wrong picks by auto-model are especially useful: tell us the message, what it picked and what would have been right. Please leave out private details.
@@ -167,6 +185,7 @@ If this helped you, a star helps others find it.
 **Mods**
 - [zycck/claude-mods](https://github.com/zycck/claude-mods): plan-progress by Kirill Serditov, MIT license
 - [scasella/claude-flightdeck](https://github.com/scasella/claude-flightdeck): flightdeck by Stephen Casella, MIT license
+- [oliverow/catch-me-up](https://github.com/oliverow/catch-me-up): catch-me-up by Oliver Wang, MIT license
 - [tt-a1i/archify](https://github.com/tt-a1i/archify): draws the auto-model diagram ([source](docs/images/auto-model.workflow.json))
 - [HeyCubit/effortless](https://github.com/HeyCubit/effortless): showed that letting Claude choose the effort is a good idea. auto-model is written from scratch.
 
