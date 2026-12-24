@@ -79,8 +79,8 @@
       "id": "effort",
       "lane": "later",
       "type": "database",
-      "label": "Effort only",
-      "sublabel": "model stays"
+      "label": "Effort",
+      "sublabel": "model if needed"
     },
     {
       "id": "work",

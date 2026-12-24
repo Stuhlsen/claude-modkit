@@ -2,9 +2,9 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Chat, Effort, Model } from '../types'
-import { amend, append, excerpt, lastPick, load, mark, newId, prune, withMark, type Entry, type Rating } from './log'
+import { amend, append, excerpt, lastPick, load, mark, newId, prune, withMark, type Entry, type Rating, type Switch } from './log'
 import {
-  alias, canSwitchEffort, CASES, effortFrom, EFFORTS, family, isFromApp, judgePrompt, listPrice, MODEL_NAME, modelFrom, ownWords, parse, question, rank,
+  alias, canSwitchEffort, CASES, effortFrom, EFFORTS, enoughFor, family, isFromApp, judgePrompt, listPrice, MODEL_NAME, modelFrom, nextModel, ownWords, parse, question, rank,
   RULES, SCHEMA, shortened, SURE, withoutWindow, type Kind, type Usage, type Verdict,
 } from './logic'
 import { effortName, pickLine, pickOf, ratingName, remarks, report } from './report'
@@ -25,6 +25,8 @@ const PERSON = new Set(['composer', 'bridge', 'sdk'])
 const JUDGE_MS = 6000
 /** After this many prompts a chat that never showed what it is about stays on the app's model. */
 const OPEN_UNTIL = 3
+/** The longest a prompt cache lives without use. */
+const CACHE_MS = 3_600_000
 
 async function judge($: EngineInterface, t: Texts, text: string, history: string, kind: Kind): Promise<Verdict | null> {
   const r = await $.model
@@ -87,6 +89,21 @@ async function tieToReply($: EngineInterface, id: string, answer: string) {
   await amend($, id, x => ({ ...x, reply }))
 }
 
+/** What this chat ran on before it was closed, from the log: its cache may still be warm there. */
+async function formerPick($: EngineInterface, id: string, top: Model | null): Promise<Partial<Chat>> {
+  const own = id ? (await load($).catch(() => [])).filter(x => x.chat === id && x.kind === 'chat') : []
+  const former = own.at(-1)
+  if (!former || !top) return {}
+  const isByHand = own.some(x => x.marks?.some(m => m === 'model-up' || m === 'model-down' || m === 'suggestion-taken'))
+  const isSameLimit = former.limit === MODEL_NAME[top]
+  const ranOn = family(former.model)
+  return {
+    lastTurn: former.time,
+    isModelByHand: isByHand || (former.limit !== undefined && !isSameLimit),
+    model: isSameLimit && ranOn && ranOn !== top ? ranOn : null,
+  }
+}
+
 async function openHistory($: EngineInterface, t: Texts): Promise<string> {
   await refreshPast($)
   const chats = await read($, past)
@@ -99,8 +116,8 @@ async function openHistory($: EngineInterface, t: Texts): Promise<string> {
 async function turn($: EngineInterface, isWanted: boolean) {
   await update($, isOn, () => isWanted)
   await $.store.set('isOn', isWanted).catch(() => undefined)
-  // turned on again, the effort the person set earlier in this chat no longer holds the mod back
-  if (isWanted) await update($, chat, c => ({ ...c, isEffortByHand: false, appEffort: '' }))
+  // turned on again, the model and effort the person set earlier in this chat no longer holds the mod back
+  if (isWanted) await update($, chat, c => ({ ...c, isEffortByHand: false, isModelByHand: false, appEffort: '' }))
 }
 
 async function takeSuggestion($: EngineInterface, t: Texts): Promise<string> {
@@ -108,7 +125,7 @@ async function takeSuggestion($: EngineInterface, t: Texts): Promise<string> {
   if (!c.suggestion) return t.noSuggestion
   const to = c.suggestion
   await mark($, await sessionId($), 'suggestion-taken')
-  await update($, chat, x => ({ ...x, suggestion: null, isSettled: true, model: to === family(x.appModel) ? null : to }))
+  await update($, chat, x => ({ ...x, suggestion: null, isSettled: true, isModelByHand: true, model: to === family(x.appModel) ? null : to }))
   return t.switched(MODEL_NAME[to])
 }
 
@@ -198,6 +215,9 @@ export const register: Register = (on, options) => {
 
   // the judged prompt whose turn runs now, so its cost lands on its entry
   let running: string | null = null
+  let hasStepped = false
+  // the entry whose switch has not been paid for yet: its next request reads the chat anew
+  let unpaid: string | null = null
   // a skill or command may carry an effort of its own: such a turn says nothing about the person's pick
   let isCommand = false
 
@@ -238,7 +258,7 @@ export const register: Register = (on, options) => {
       // a notification or a schedule starts work nobody judged: the last prompt's "low" must not carry over to it
       if (!isMidTurn) {
         running = null
-        await update($, chat, c => ({ ...c, effort: null, reason: '' }))
+        await update($, chat, c => ({ ...c, effort: null, reason: '', enough: null }))
       }
       return next(e)
     }
@@ -247,6 +267,7 @@ export const register: Register = (on, options) => {
     if (!isMidTurn) {
       isCommand = e.command !== undefined
       running = null
+      hasStepped = false
     }
 
     const appModel = await $.session.model()
@@ -256,26 +277,32 @@ export const register: Register = (on, options) => {
     const before = await read($, chat)
     const ranOn = before.model ?? family(before.appModel)
     if (ranOn && top && ranOn !== top && withoutWindow(before.appModel) !== withoutWindow(appModel)) await mark($, chatId, rank(top) > rank(ranOn) ? 'model-up' : 'model-down')
+    const former = before.prompts === 0 && history.hasReply ? await formerPick($, chatId, top) : {}
     await update($, chat, c => {
       const fresh = { ...c, isJudging: true, appModel, prompts: c.prompts + 1 }
       // the person switched the model in the app: that is the chat's model now
-      if (c.appModel && withoutWindow(c.appModel) !== withoutWindow(appModel)) return { ...fresh, model: null, isSettled: true, suggestion: null }
-      // a chat already under way (resumed, or the mod came later) has its cache on the app's model
-      return c.prompts === 0 && history.hasReply ? { ...fresh, isSettled: true } : fresh
+      if (c.appModel && withoutWindow(c.appModel) !== withoutWindow(appModel)) return { ...fresh, model: null, isSettled: true, isModelByHand: true, suggestion: null }
+      // a chat already under way: resumed it goes on where it was, without a log it has its cache on the app's model
+      return c.prompts === 0 && history.hasReply ? { ...fresh, ...former, isSettled: true } : fresh
     })
     const start = await $.clock.now()
     const attached = e.attachments?.length ? `\n[${e.attachments.length} attachment(s), not shown to you]` : ''
     const v = await judge($, t, text + attached, history.text, 'chat').catch(() => null)
     const now = await $.clock.now()
 
+    let switched: Switch | null = null
     await update($, chat, c => {
-      const fresh = { ...c, isJudging: false }
+      switched = null
+      const fresh: Chat = { ...c, isJudging: false }
+      const enough = v && top ? enoughFor(v, top, chatMin) : null
+      // typed into a running turn it can only ask for more than the task under way
+      fresh.enough = !isMidTurn ? enough : enough && c.enough ? (rank(enough) > rank(c.enough) ? enough : c.enough) : null
       // no answer: the app's own effort, never a leftover from the last prompt
       if (!v) return isMidTurn ? fresh : { ...fresh, effort: null, reason: t.noVerdict }
       const effort = effortFrom(v, effortMin, effortMax)
       // typed into a running turn it may only raise the effort: the task under way still needs what it had
       if (!isMidTurn || c.effort === null || EFFORTS.indexOf(effort) > EFFORTS.indexOf(c.effort)) Object.assign(fresh, { effort: isMidTurn && c.effort === null ? null : effort, reason: v.reason })
-      if (!top || isMidTurn) return fresh
+      if (!top || (isMidTurn && !c.isSettled)) return fresh
       if (!c.isSettled) {
         if (v.isClear) {
           const m = modelFrom(v, top, chatMin)
@@ -283,18 +310,24 @@ export const register: Register = (on, options) => {
         }
         return { ...fresh, isSettled: c.prompts >= OPEN_UNTIL }
       }
-      return { ...fresh, suggestion: v.sure >= SURE && rank(v.model) > rank(c.model ?? top) ? v.model : null }
+      const current = c.model ?? top
+      const isLongAgo = c.lastTurn !== undefined && start - c.lastTurn > CACHE_MS
+      const { model, suggestion } = nextModel(v, { current, top, min: chatMin, isByHand: c.isModelByHand === true, isCheap: c.isCompacted === true || isLongAgo, isMidTurn })
+      if (model !== current) switched = rank(model) > rank(current) ? 'up' : c.isCompacted ? 'compacted' : 'pause'
+      return { ...fresh, model: model === top ? null : model, suggestion: isMidTurn ? c.suggestion : suggestion }
     })
     const c = await read($, chat)
     if (v?.isRedo) await mark($, chatId, 'redo')
     const runsOn = c.model ?? top
     const id = newId(now)
     if (!isMidTurn) running = id
+    if (switched) unpaid = id
     await record($, {
       id, time: now, chat: chatId, kind: 'chat', text: await excerpt($, text, 60), model: runsOn ? MODEL_NAME[runsOn] : appModel, effort: c.isEffortByHand ? 'hand' : (c.effort ?? 'app'),
       reason: v?.reason ?? '', sure: v?.sure ?? 0, ms: now - start, rules: RULES, ...(v ? {} : { isOutage: true }), ...(c.suggestion ? { suggestion: MODEL_NAME[c.suggestion] } : {}),
+      ...(top ? { limit: MODEL_NAME[top] } : {}), ...(switched ? { switched } : {}),
     })
-    if (v && c.suggestion) $.ui.toast(t.suggests(MODEL_NAME[c.suggestion], v.reason))
+    if (v && c.suggestion && !isMidTurn) $.ui.toast(t.suggests(MODEL_NAME[c.suggestion], v.reason))
     return next(e)
   })
 
@@ -334,6 +367,27 @@ export const register: Register = (on, options) => {
     }
   })
 
+  // compacted, the chat is read anew on any model: the running task moves down if less is enough, else the next prompt decides
+  on('session.compact', async ($, e, next) => {
+    const r = await next(e)
+    if (e.agentId !== undefined || e.trigger === 'precompute' || r.skip !== undefined || !(await read($, isOn))) return r
+    const c = await read($, chat)
+    const top = family(c.appModel)
+    const to = c.enough
+    const id = running
+    if (id === null || !top || !to || !c.isSettled || c.isModelByHand || rank(to) >= rank(c.model ?? top)) {
+      await update($, chat, x => ({ ...x, isCompacted: true }))
+      return r
+    }
+    await update($, chat, x => ({ ...x, model: to }))
+    unpaid = id
+    // part of the message already ran on the larger model: then its marker stays, and the next one shows the change
+    const model = hasStepped ? {} : { model: MODEL_NAME[to] }
+    if (!hasStepped) await update($, shown, list => list.map(x => (x.id === id ? { ...x, ...model, change: 'model' as const } : x)))
+    await amend($, id, x => ({ ...x, ...model, switched: 'compacted' as const }))
+    return r
+  })
+
   on('turn.step', async function* ($, e, next) {
     if (!(await read($, isOn))) return yield* next(e)
     if (e.agentId !== undefined) {
@@ -355,7 +409,7 @@ export const register: Register = (on, options) => {
       if (isHandEffort && !c.isEffortByHand && byHand >= 0 && byMod >= 0 && byHand !== byMod) await mark($, await sessionId($), byHand > byMod ? 'effort-up' : 'effort-down')
       await update($, chat, x => ({
         ...x,
-        ...(isAppSwitch ? { appModel: e.model, model: null, isSettled: true, suggestion: null } : {}),
+        ...(isAppSwitch ? { appModel: e.model, model: null, isSettled: true, isModelByHand: true, suggestion: null } : {}),
         ...(isNewEffort ? { appEffort: seen } : {}),
         ...(isHandEffort ? { isEffortByHand: true } : {}),
       }))
@@ -364,8 +418,15 @@ export const register: Register = (on, options) => {
     }
     const model = c.model ? alias(c.model, e.model) : e.model
     const maySet = c.effort !== null && !c.isEffortByHand && e.effort !== undefined && canSwitchEffort(model)
+    if (c.isCompacted) await update($, chat, x => ({ ...x, isCompacted: false }))
+    hasStepped = true
     const judged = running
+    const paying = unpaid
+    unpaid = null
     const done = yield* next(model === e.model && !maySet ? e : { ...e, model, ...(maySet && c.effort ? { effort: c.effort } : {}) })
+    const written = done.usage?.cache_creation_input_tokens
+    const switchPrice = paying !== null && written ? listPrice({ ...(done.usage as Usage), model, input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0 }) : undefined
+    if (paying !== null && switchPrice !== undefined) await amend($, paying, x => ({ ...x, switchPrice }))
     if (judged !== null) await tieToReply($, judged, done.answer ?? '').catch(() => undefined)
     return done
   })
@@ -383,6 +444,8 @@ export const register: Register = (on, options) => {
       }
       return next(e)
     }
+    const now = await $.clock.now()
+    await update($, chat, c => ({ ...c, lastTurn: now }))
     const id = running
     running = null
     if (id !== null) {

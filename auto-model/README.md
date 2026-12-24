@@ -1,6 +1,6 @@
 # auto-model
 
-Picks the model for each chat and the effort for each message, so easy work does not run on the most expensive settings. Subagents included.
+Picks a model and an effort that fit the work, so easy work does not run on the most expensive settings. Subagents included.
 
 **Install:** follow the [steps for the desktop app](../README.md#install-in-the-desktop-app), or in a terminal session:
 
@@ -14,21 +14,22 @@ Before Claude starts, Haiku, the smallest Claude model, reads your message and j
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../docs/images/auto-model-dark.svg">
-  <img alt="Haiku judges your message. The first real task of a chat gets a model and an effort, never above the model set in the app. Later messages only change the effort. Claude then works with that pick, and every subagent gets its own." src="../docs/images/auto-model-light.svg">
+  <img alt="Haiku judges your message. The first real task of a chat gets a model and an effort, never above the model set in the app. Later messages change the effort, and the model if needed. Claude then works with that pick, and every subagent gets its own." src="../docs/images/auto-model-light.svg">
 </picture>
 
 | Moment | What happens |
 |---|---|
 | First clear message of a chat | Model **and** effort are picked. A plain "hi" settles nothing yet. |
-| Every later message | Only the effort changes. |
-| The task outgrows the model | You get a suggestion, for example `→ Opus?`. You decide. |
+| Every later message | The effort changes. |
+| The task outgrows the model | The chat moves **up** at once, for example from Sonnet to Opus. If Haiku is not sure enough, you get a suggestion instead: `→ Opus?` |
+| The chat was compacted, or paused for over an hour | If the work at hand is easy, the chat moves **down** again. |
 | Claude starts a built-in subagent | It gets a model and effort that fit its part of the work. |
 | Haiku is unsure | Your model stays, and the effort goes up one level. |
 | Haiku does not answer | Your own settings hold. |
 
-**"I only ever see the effort change."** That is normal inside one chat. The model is picked with the first real task, so you see another model when you start a **new** chat with an easy task, and on subagents.
+**"I only ever see the effort change."** That is normal inside one chat. You see another model when you start a **new** chat with an easy task, and on subagents.
 
-**Why the model changes only once:** every model has its own prompt cache. A switch in the middle of a chat makes Claude [read the whole conversation again](https://code.claude.com/docs/en/prompt-caching#switching-models), which can cost more than the smaller model saves. An effort change [keeps the cache](https://code.claude.com/docs/en/prompt-caching#changing-effort-level) on current models. On older ones the mod leaves the effort alone.
+**Why it does not move down at every easy message:** every model has its own prompt cache. A switch makes Claude [read the whole conversation again](https://code.claude.com/docs/en/prompt-caching#switching-models). For a short "yes, go on" in a long chat that costs far more than the smaller model saves. After a compaction or a long pause most of the chat is read again anyway, so that is the moment to change. Moving up does not wait: work done by a model that is too weak costs more. An effort change [keeps the cache](https://code.claude.com/docs/en/prompt-caching#changing-effort-level) on current models. On older ones the mod leaves the effort alone.
 
 ### Examples
 
@@ -51,7 +52,7 @@ Messages from before the mod was installed have no marker.
 ## Your choice wins
 
 - The model set in the app is the **upper limit**. Set it to the strongest one you are willing to use.
-- Change the model or the effort in the app, and it holds for that chat. `/auto-model on` hands the effort back.
+- Change the model or the effort in the app, and it holds for that chat. The mod then only suggests a larger model. `/auto-model on` hands both back.
 - A model or effort set for a particular subagent stays.
 - Click `Auto: …` in the footer, or type `/auto-model off`, to turn the mod off in all chats.
 
@@ -62,11 +63,11 @@ Messages from before the mod was installed have no marker.
 | `/auto-model` | shows the current pick and the reason |
 | `/auto-model on`, `off` | turns the mod on or off |
 | `/auto-model history` | opens the pane with the models of your latest chats |
-| `/auto-model switch` | takes the suggested larger model |
+| `/auto-model switch` | takes the suggested larger model, which then holds for that chat |
 | `/auto-model too-weak`, `too-strong` | marks the last pick as wrong, optionally with a reason: `/auto-model too-weak missed the bug` |
 | `/auto-model log` | shows the last 15 picks |
 | `/auto-model stats` | shows how often each pick was made and what it used |
-| `/auto-model report` | shows wrong picks, patterns and use |
+| `/auto-model report` | shows wrong picks, patterns, model changes and use |
 | `/auto-model test` | checks the judge against 18 sample messages |
 
 ## Settings
@@ -90,13 +91,13 @@ You find them in the plugin's settings.
 ## Privacy
 
 - **Sent:** your message and the last exchange go to Haiku, through Claude Code and your own Claude account. Nobody else gets them.
-- **Stored on your computer:** time, session id, the message's id, for a picture without text a fingerprint of the reply, the first 60 characters of the message, the pick with its reason, the use, your rating, and signs of a wrong pick (you changed the model or effort, asked again, or interrupted). Entries are kept for about 90 days, less with very heavy use.
+- **Stored on your computer:** time, session id, the message's id, for a picture without text a fingerprint of the reply, the first 60 characters of the message, the pick with its reason, the model set in the app, model changes, the use, your rating, and signs of a wrong pick (you changed the model or effort, asked again, or interrupted). Entries are kept for about 90 days, less with very heavy use.
 - **Masking:** what looks like a password or key is masked before it is stored. That does not catch every form.
 
 ## Limits
 
 - The app's model picker keeps showing your own setting. The footer shows what really runs.
-- A resumed chat, or one that was already open when you installed the mod, keeps its model. Only the effort changes there.
+- A chat that was already open when you installed the mod starts on the app's model. A resumed chat goes on with the model it had.
 - The judge can be wrong. It passes its 18 samples, but those were chosen by us and your work is different.
 - Subagents that come from other plugins are left alone.
 

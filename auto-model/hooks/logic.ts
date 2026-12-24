@@ -7,7 +7,7 @@ export const MODEL_NAME: Record<Model, string> = { haiku: 'Haiku', sonnet: 'Sonn
 export const SURE = 0.7
 
 /** Raise by one with every change to the judge's prompt or to how its answer is used: the log compares versions by it. */
-export const RULES = 3
+export const RULES = 4
 
 export type Verdict = { model: Model; effort: Effort; isClear: boolean; isRedo: boolean; sure: number; reason: string }
 
@@ -47,6 +47,26 @@ export const modelFrom = (v: Verdict, top: Model, min: Model): Model => {
   const m = rank(v.model) < rank(min) ? min : v.model
   return rank(m) >= rank(top) ? top : m
 }
+
+/** Below SURE a larger model is only suggested, below this not even that. */
+const WORTH_ASKING = 0.5
+export type Situation = { current: Model; top: Model; min: Model; isByHand: boolean; isCheap: boolean; isMidTurn: boolean }
+/**
+ * The model of a chat under way. Up at once: a model too weak costs more than reading the chat again.
+ * Down only where the chat is read anew anyway, or going back and forth would cost more than it saves.
+ */
+export function nextModel(v: Verdict, s: Situation): { model: Model; suggestion: Model | null } {
+  const up = rank(v.model) > rank(s.top) ? s.top : v.model
+  const down = enoughFor(v, s.top, s.min)
+  const model =
+    s.isByHand ? s.current
+    : v.sure >= SURE && rank(up) > rank(s.current) ? up
+    : s.isCheap && !s.isMidTurn && down && rank(down) < rank(s.current) ? down
+    : s.current
+  return { model, suggestion: !s.isMidTurn && v.sure >= WORTH_ASKING && rank(v.model) > rank(model) ? v.model : null }
+}
+/** The model a prompt is enough with; null where it says too little, or the person asks again. */
+export const enoughFor = (v: Verdict, top: Model, min: Model): Model | null => (v.isClear && !v.isRedo ? modelFrom(v, top, min) : null)
 
 /** The person's own words: the app wraps a prompt in blocks of its own, which say nothing about the task. */
 export const ownWords = (text: string) =>

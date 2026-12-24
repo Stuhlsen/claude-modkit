@@ -1,8 +1,8 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { finding, report } from '../hooks/report'
+import { finding, report, takenBack } from '../hooks/report'
 import { masked, type Entry } from '../hooks/log'
-import { effortFrom, ownWords, canSwitchEffort, parse, listPrice, modelFrom, type Verdict } from '../hooks/logic'
+import { effortFrom, ownWords, canSwitchEffort, parse, listPrice, modelFrom, nextModel, type Verdict } from '../hooks/logic'
 import { chatsOf, fromEntries, pickFor } from '../hooks/view'
 import { textsFor } from '../hooks/texts'
 
@@ -12,8 +12,8 @@ const USAGE = { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 0, 
 
 /** The engine beneath the mod: what the judge answers, what the app is set to, what each request went out as. */
 function world(on: any, start: { answer?: string | null; model?: string; history?: any[]; store?: Record<string, unknown> } = {}) {
-  const w = { answer: start.answer === undefined ? answer('sonnet', 'low') : start.answer, model: start.model ?? 'claude-opus-5-6', history: start.history ?? [], agents: [] as any[], questions: [] as any[], steps: [] as any[], spawns: [] as any[], toasts: [] as string[], hasIds: false, reply: '' }
-  mock.clock(on, { now: 1000 })
+  const w = { answer: start.answer === undefined ? answer('sonnet', 'low') : start.answer, model: start.model ?? 'claude-opus-5-6', history: start.history ?? [], agents: [] as any[], questions: [] as any[], steps: [] as any[], spawns: [] as any[], toasts: [] as string[], hasIds: false, reply: '', skipsCompaction: false, usage: null as any }
+  const clock = mock.clock(on, { now: 1000 })
   mock.store(on, start.store ?? {})
   on('command.register', () => ({ value: { command: 'auto-model' } }))
   on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
@@ -27,14 +27,15 @@ function world(on: any, start: { answer?: string | null; model?: string; history
     return { value: w.answer === null ? { isAnswered: false, reason: 'aborted', usage: USAGE } : { isAnswered: true, text: w.answer, usage: USAGE } }
   })
   on('prompt.submit', (_: any, e: any) => ({ text: e.text }))
+  on('session.compact', (_: any, e: any) => (w.skipsCompaction ? { skip: 'no' } : { messages: e.messages }))
   on('turn.complete', (_: any, e: any) => ({ text: e.answer ?? '' }))
   on('agent.spawn', (_: any, e: any) => { w.spawns.push(e); return { model: e.model ?? e.parentModel, agentId: 'a1' } })
   on('turn.step', async function* (_: any, e: any) {
     w.steps.push(e)
     yield { kind: 'stop', stopReason: 'end_turn', usage: null }
-    return { turnId: e.turnId, index: e.index, answer: w.reply, toolUses: [], stopReason: 'end_turn', usage: null }
+    return { turnId: e.turnId, index: e.index, answer: w.reply, toolUses: [], stopReason: 'end_turn', usage: w.usage }
   })
-  return w
+  return Object.assign(w, { clock })
 }
 const start = ($: any) => $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 const send = ($: any, text: string, rest: object = {}) => $.prompt.submit({ text, wait: false, origin: { kind: 'composer' }, ...rest })
@@ -81,11 +82,11 @@ test('the first prompt sets model and effort, later ones only the effort', async
   expect(last(w).effort).toBe('medium')
 })
 
-test('a harder task later: only a suggestion, the switch on command', async ($, on) => {
+test('a harder task later, but unsure: only a suggestion, the switch on command', async ($, on) => {
   const w = world(on)
   await start($)
   await send($, 'Write tests')
-  w.answer = answer('opus', 'high')
+  w.answer = answer('opus', 'high', { sure: 0.6 })
   await send($, 'Find the sporadic data loss')
   await step($)
   expect(last(w).model).toBe('sonnet')
@@ -463,4 +464,177 @@ test('marker: a picture without text shows its pick above the reply, a text mess
   await send($, 'Write tests')
   await step($)
   expect(await reply('Tests are written.')).toEqual(['engine row', null])
+})
+
+const compact = ($: any, rest: object = {}) => $.session.compact({ trigger: 'manual', messages: [{ role: 'user', text: 'Summary', toolUses: [] }], ...rest })
+const HOUR = 3_600_000
+
+test('logic: up at once, down only where it is cheap', () => {
+  const at = { current: 'opus', top: 'opus', min: 'sonnet', isByHand: false, isCheap: false, isMidTurn: false } as const
+  const next = (v: Partial<Verdict>, s: object = {}) => nextModel(verdict(v), { ...at, ...s })
+  expect(next({ model: 'sonnet' }).model).toBe('opus')
+  expect(next({ model: 'sonnet' }, { isCheap: true }).model).toBe('sonnet')
+  expect(next({ model: 'haiku' }, { isCheap: true }).model).toBe('sonnet')
+  for (const v of [{ sure: 0.6 }, { isClear: false }, { isRedo: true }]) expect(next({ model: 'sonnet', ...v }, { isCheap: true }).model).toBe('opus')
+  expect(next({ model: 'sonnet' }, { isCheap: true, isMidTurn: true }).model).toBe('opus')
+  expect(next({ model: 'sonnet' }, { isCheap: true, isByHand: true }).model).toBe('opus')
+  expect(next({ model: 'opus' }, { current: 'sonnet' })).toEqual({ model: 'opus', suggestion: null })
+  expect(next({ model: 'opus' }, { current: 'sonnet', isMidTurn: true }).model).toBe('opus')
+  expect(next({ model: 'opus', sure: 0.6 }, { current: 'sonnet' })).toEqual({ model: 'sonnet', suggestion: 'opus' })
+  expect(next({ model: 'opus', sure: 0.3 }, { current: 'sonnet' })).toEqual({ model: 'sonnet', suggestion: null })
+  expect(next({ model: 'opus' }, { current: 'sonnet', isByHand: true })).toEqual({ model: 'sonnet', suggestion: 'opus' })
+  expect(next({ model: 'fable' }, { current: 'sonnet' })).toEqual({ model: 'opus', suggestion: 'fable' })
+})
+
+test('switch: a clearly harder task moves up, easy ones after it stay there', async ($, on) => {
+  const w = world(on)
+  engine(on)
+  await start($)
+  await send($, 'Write tests')
+  await step($)
+  await end($)
+  w.answer = answer('opus', 'high')
+  w.usage = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 100_000 }
+  await send($, 'Find the data loss')
+  await step($)
+  await end($)
+  expect(last(w).model).toBe('claude-opus-5-6')
+  const ui = await row($, 'm1', 'Find the data loss')
+  expect(await textOf(ui, /model changed/)).toBe('model changed')
+  await ui.unmount()
+  w.answer = answer('sonnet', 'low')
+  await send($, 'Yes, fine')
+  await step($)
+  expect(last(w).model).toBe('claude-opus-5-6')
+  expect(last(w).effort).toBe('low')
+  expect(await command($, 'report')).toMatch(/up 1, down after a compaction 0, down after a pause 0\n {2}soon taken back 0, reading the chat into the new model cost \$0\.50/)
+})
+
+test('switch: harder words typed into a running turn move it up', async ($, on) => {
+  const w = world(on)
+  await start($)
+  await send($, 'Write tests')
+  await step($)
+  w.answer = answer('opus', 'high')
+  await send($, 'and find the data loss', { turnId: 't1' })
+  await step($, { index: 1 })
+  expect(last(w).model).toBe('claude-opus-5-6')
+})
+
+/** A chat that settled on Opus, its last turn ended. */
+async function onOpus($: any, w: any) {
+  await start($)
+  w.answer = answer('opus', 'high')
+  await send($, 'Find the data loss')
+  await step($)
+  await end($)
+  w.answer = answer('sonnet', 'low')
+}
+
+test('switch: after /compact an easy prompt moves down, once', async ($, on) => {
+  const w = world(on)
+  await onOpus($, w)
+  await compact($)
+  await send($, 'Rename foo')
+  await step($)
+  expect(last(w).model).toBe('sonnet')
+  expect(await command($, 'report')).toMatch(/after a compaction 1/)
+})
+
+test('switch: a compaction that is used up, skipped, precomputed or of a subagent moves nothing', async ($, on) => {
+  const w = world(on)
+  await onOpus($, w)
+  await compact($, { trigger: 'precompute' })
+  await compact($, { agentId: 'a1' })
+  w.skipsCompaction = true
+  await compact($)
+  w.skipsCompaction = false
+  await send($, 'Rename foo')
+  await step($)
+  expect(last(w).model).toBe('claude-opus-5-6')
+  await end($)
+  await compact($)
+  w.answer = answer('opus', 'high')
+  await send($, 'Find the other data loss')
+  await step($)
+  await end($)
+  w.answer = answer('sonnet', 'low')
+  await send($, 'Rename foo')
+  await step($)
+  expect(last(w).model).toBe('claude-opus-5-6')
+})
+
+test('switch: compacted during an easy task, that task goes on smaller', async ($, on) => {
+  const w = world(on)
+  await onOpus($, w)
+  await send($, 'Rename foo')
+  await step($)
+  expect(last(w).model).toBe('claude-opus-5-6')
+  await compact($, { trigger: 'auto' })
+  await step($, { index: 1 })
+  expect(last(w).model).toBe('sonnet')
+  await end($)
+  w.answer = answer('opus', 'high')
+  await send($, 'Find the data loss')
+  await compact($, { trigger: 'auto' })
+  await step($)
+  expect(last(w).model).toBe('claude-opus-5-6')
+})
+
+test('switch: after a pause of over an hour an easy prompt moves down, after a short one not', async ($, on) => {
+  const w = world(on)
+  await onOpus($, w)
+  await w.clock.advance(HOUR / 2)
+  await send($, 'Rename foo')
+  await step($)
+  expect(last(w).model).toBe('claude-opus-5-6')
+  await end($)
+  await w.clock.advance(HOUR + 1)
+  await send($, 'Rename bar')
+  await step($)
+  expect(last(w).model).toBe('sonnet')
+})
+
+test('switch: a model picked in the app or by suggestion stays', async ($, on) => {
+  const w = world(on)
+  await start($)
+  await send($, 'Write tests')
+  await step($)
+  w.model = 'claude-fable-5-2'
+  await send($, 'Rename foo')
+  await step($, { model: 'claude-fable-5-2' })
+  await end($)
+  await compact($)
+  await w.clock.advance(2 * HOUR)
+  await send($, 'Rename bar')
+  await step($, { model: 'claude-fable-5-2' })
+  expect(last(w).model).toBe('claude-fable-5-2')
+  await end($)
+  await command($, 'on')
+  await compact($)
+  await send($, 'Rename baz')
+  await step($, { model: 'claude-fable-5-2' })
+  expect(last(w).model).toBe('sonnet')
+})
+
+const TALK = [{ role: 'user', text: 'old', toolUses: [] }, { role: 'assistant', text: 'Reply', toolUses: [] }]
+const FORMER: Entry = { ...ENTRY, time: 900, limit: 'Opus' }
+for (const [name, former, model] of [
+  ['goes on with its model', [FORMER], 'sonnet'],
+  ['whose limit was changed keeps the app model', [{ ...FORMER, limit: 'Sonnet' }], 'claude-opus-5-6'],
+  ['with an old log keeps the app model', [ENTRY], 'claude-opus-5-6'],
+] as [string, Entry[], string][])
+  test(`switch: a resumed chat ${name}`, async ($, on) => {
+    const w = world(on, { history: TALK, store: { 'day:1970-01-01': former } })
+    await start($)
+    await send($, 'Rename foo')
+    await step($)
+    expect(last(w).model).toBe(model)
+  })
+
+test('report: a move down that is soon taken back is counted', () => {
+  const at = (time: number, x: Partial<Entry> = {}): Entry => ({ ...ENTRY, id: String(time), time, ...x })
+  expect(takenBack([at(1, { switched: 'compacted' }), at(2), at(3, { switched: 'up' })])).toBe(1)
+  expect(takenBack([at(1, { switched: 'pause' }), at(2, { chat: 'other', switched: 'up' })])).toBe(0)
+  expect(takenBack([at(1, { switched: 'up' }), at(2, { switched: 'up' })])).toBe(0)
 })

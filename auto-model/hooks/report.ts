@@ -35,6 +35,15 @@ function groups(t: Texts, list: Entry[], by: (x: Entry) => string): string[] {
     })
 }
 
+/** How many moves down were taken back within the next few messages: those cost more than they saved. */
+export function takenBack(chats: Entry[]): number {
+  return chats.filter(x => {
+    if (x.switched !== 'compacted' && x.switched !== 'pause') return false
+    const later = chats.filter(y => y.chat === x.chat && y.time > x.time).slice(0, 5)
+    return later.some(y => y.switched === 'up')
+  }).length
+}
+
 export function report(t: Texts, all: Entry[]): string {
   const first = all[0]
   if (!first) return t.noData
@@ -45,6 +54,8 @@ export function report(t: Texts, all: Entry[]): string {
   const mean = list.length ? Math.round(list.reduce((s, x) => s + x.ms, 0) / list.length) : 0
   const sum = (xs: Entry[], f: (x: Entry) => number | undefined) => xs.reduce((s, x) => s + (f(x) ?? 0), 0).toFixed(2)
   const comparable = chats.filter(x => x.price !== undefined && x.priceOnAppModel !== undefined)
+  const moves = (s: Entry['switched']) => chats.filter(x => x.switched === s).length
+  const hasMoves = chats.some(x => x.switched)
   const cases = all.filter(x => finding(x) !== null).slice(-12)
   return [
     t.period(date(first.time), date(all.at(-1)?.time ?? first.time), chats.length, list.length - chats.length),
@@ -61,6 +72,7 @@ export function report(t: Texts, all: Entry[]): string {
     t.byRules,
     ...groups(t, chats, x => `${t.rules} ${x.rules}`),
     '',
+    ...(hasMoves ? [t.moves, `  ${t.movesLine(moves('up'), moves('compacted'), moves('pause'))}`, `  ${t.movesBack(takenBack(chats), sum(chats, x => x.switchPrice))}`, ''] : []),
     t.use,
     `  ${t.useLine(sum(chats, x => x.price), sum(list.filter(x => x.kind === 'subagent'), x => x.price))}`,
     comparable.length ? `  ${t.compare(sum(comparable, x => x.priceOnAppModel), sum(comparable, x => x.price))}` : '',

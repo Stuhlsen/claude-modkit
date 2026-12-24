@@ -4,6 +4,7 @@ import type { Kind } from './logic'
 
 /** What showed, without the person being asked, that a pick may have been off. */
 export type Mark = 'model-up' | 'model-down' | 'effort-up' | 'effort-down' | 'suggestion-taken' | 'redo' | 'aborted'
+export type Switch = 'up' | 'compacted' | 'pause'
 export type Rating = 'too-weak' | 'too-strong'
 export type Entry = {
   id: string
@@ -25,6 +26,12 @@ export type Entry = {
   /** The judge gave no answer: the app's settings held. */
   isOutage?: boolean
   suggestion?: string
+  /** The model set in the app, the upper limit then. */
+  limit?: string
+  /** The chat's model changed here: up for a harder task, down after a compaction or a long pause. */
+  switched?: Switch
+  /** What reading the conversation into the new model's cache cost. */
+  switchPrice?: number
   price?: number
   /** The same tokens at the app model's list price. */
   priceOnAppModel?: number

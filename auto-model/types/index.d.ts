@@ -5,7 +5,7 @@ export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 export type Chat = {
   /** The model the chat was put on; null: the app's own. */
   model: Model | null
-  /** Whether the chat's model is settled (it is picked once, then only suggested). */
+  /** Whether the chat's first pick is made; from then on it moves up when needed and down only where that is cheap. */
   isSettled: boolean
   /** The effort for the running prompt; null: the app's own. */
   effort: Effort | null
@@ -18,6 +18,14 @@ export type Chat = {
   isEffortByHand: boolean
   suggestion: Model | null
   isJudging: boolean
+  /** The person picked the model themself in this chat: the mod only suggests. */
+  isModelByHand?: boolean
+  /** The conversation was just compacted: the next request reads it anew on any model. */
+  isCompacted?: boolean
+  /** When the last turn ended: long after it, the prompt cache is gone. */
+  lastTurn?: number
+  /** What the running prompt would be enough with, should a compaction come up during it. */
+  enough?: Model | null
 }
 
 /** One pick as the transcript shows it. */
