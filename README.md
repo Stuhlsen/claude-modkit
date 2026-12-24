@@ -127,7 +127,7 @@ A cloud session can load plugins that you [add to your claude.ai account](https:
 
 ## Good to know
 
-- **Tested on** Windows 11 with Claude Code 2.1.355 (desktop app) and 2.1.308 (terminal). Reports from macOS and Linux are welcome.
+- **Tested on** Windows 11 with Claude Code 2.1.355 (desktop app) and 2.1.308 (terminal). On macOS 27.2.1 with Claude Code 2.1.355 (desktop app), a first check on 2026-12-24 showed that all three mods install, load and draw; longer use is still to come. Reports from macOS and Linux are welcome.
 - **Nothing happens after installing?** Type `/reload-plugins`. If that does not help, see [Why a mod does nothing](https://code.claude.com/docs/en/plugins/mods/troubleshoot#find-out-why-a-mod-does-nothing).
 
 Something is wrong or unclear? [Open an issue](https://github.com/Stuhlsen/claude-modkit/issues). Wrong picks by auto-model are especially useful: tell us the message, what it picked and what would have been right. Please leave out private details.
