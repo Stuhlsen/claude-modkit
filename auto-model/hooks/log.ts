@@ -11,6 +11,8 @@ export type Entry = {
   /** The session's id, so a case can be looked up in its transcript later. */
   chat: string
   kind: Kind
+  /** The transcript row: the message's id, or the call that started the subagent. */
+  row?: string
   text: string
   model: string
   effort: string

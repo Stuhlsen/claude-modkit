@@ -41,6 +41,13 @@ Before Claude starts, Haiku, the smallest Claude model, reads your message and j
 
 Chats use Sonnet or larger by default. Subagents may use Haiku.
 
+## See what ran
+
+- **Under each message** a small marker shows the model and effort that were picked, and what changed: `effort raised · Sonnet · High`. Subagents get one on their own row.
+- **`/auto-model history`** opens a pane with your latest chats. Each bar is one message in the color of its model, and wider means more effort. That shows at a glance whether smaller models get used.
+
+Messages from before the mod was installed have no marker.
+
 ## Your choice wins
 
 - The model set in the app is the **upper limit**. Set it to the strongest one you are willing to use.
@@ -54,6 +61,7 @@ Chats use Sonnet or larger by default. Subagents may use Haiku.
 |---|---|
 | `/auto-model` | shows the current pick and the reason |
 | `/auto-model on`, `off` | turns the mod on or off |
+| `/auto-model history` | opens the pane with the models of your latest chats |
 | `/auto-model switch` | takes the suggested larger model |
 | `/auto-model too-weak`, `too-strong` | marks the last pick as wrong, optionally with a reason: `/auto-model too-weak missed the bug` |
 | `/auto-model log` | shows the last 15 picks |
@@ -82,7 +90,7 @@ You find them in the plugin's settings.
 ## Privacy
 
 - **Sent:** your message and the last exchange go to Haiku, through Claude Code and your own Claude account. Nobody else gets them.
-- **Stored on your computer:** time, session id, the first 60 characters of the message, the pick with its reason, the use, your rating, and signs of a wrong pick (you changed the model or effort, asked again, or interrupted). Entries are kept for about 90 days, less with very heavy use.
+- **Stored on your computer:** time, session id, the message's id, the first 60 characters of the message, the pick with its reason, the use, your rating, and signs of a wrong pick (you changed the model or effort, asked again, or interrupted). Entries are kept for about 90 days, less with very heavy use.
 - **Masking:** what looks like a password or key is masked before it is stored. That does not catch every form.
 
 ## Limits
@@ -101,9 +109,10 @@ claude plugin test auto-model
 
 | File | Content |
 |---|---|
-| [`hooks/register.tsx`](hooks/register.tsx) | the hooks: judge a prompt, rewrite a request, draw the footer |
+| [`hooks/register.tsx`](hooks/register.tsx) | the hooks: judge a prompt, rewrite a request, draw the footer, markers and history |
 | [`hooks/logic.ts`](hooks/logic.ts) | the judge's prompt, the rules and the sample messages |
 | [`hooks/log.ts`](hooks/log.ts), [`hooks/report.ts`](hooks/report.ts) | the local log and its evaluation |
+| [`hooks/view.ts`](hooks/view.ts) | what the markers and the history pane show |
 | [`hooks/texts.ts`](hooks/texts.ts) | English and German texts |
 
 When you change the judge's prompt or the rules, raise `RULES` in `logic.ts` by one, so the report can compare before and after.

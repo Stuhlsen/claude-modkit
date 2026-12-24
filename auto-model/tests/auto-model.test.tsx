@@ -3,6 +3,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import { finding, report } from '../hooks/report'
 import { masked, type Entry } from '../hooks/log'
 import { effortFrom, ownWords, canSwitchEffort, parse, listPrice, modelFrom, type Verdict } from '../hooks/logic'
+import { chatsOf, fromEntries, pickFor } from '../hooks/view'
 import { textsFor } from '../hooks/texts'
 
 const verdict = (x: Partial<Verdict> = {}): Verdict => ({ model: 'sonnet', effort: 'medium', isClear: true, isRedo: false, sure: 0.9, reason: 'x', ...x })
@@ -11,14 +12,14 @@ const USAGE = { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 0, 
 
 /** The engine beneath the mod: what the judge answers, what the app is set to, what each request went out as. */
 function world(on: any, start: { answer?: string | null; model?: string; history?: any[]; store?: Record<string, unknown> } = {}) {
-  const w = { answer: start.answer === undefined ? answer('sonnet', 'low') : start.answer, model: start.model ?? 'claude-opus-5-6', history: start.history ?? [], agents: [] as any[], questions: [] as any[], steps: [] as any[], spawns: [] as any[], toasts: [] as string[] }
+  const w = { answer: start.answer === undefined ? answer('sonnet', 'low') : start.answer, model: start.model ?? 'claude-opus-5-6', history: start.history ?? [], agents: [] as any[], questions: [] as any[], steps: [] as any[], spawns: [] as any[], toasts: [] as string[], hasIds: false }
   mock.clock(on, { now: 1000 })
   mock.store(on, start.store ?? {})
   on('command.register', () => ({ value: { command: 'auto-model' } }))
   on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
   on('session.model', () => ({ value: w.model }))
   on('session.id', () => ({ value: 's1' }))
-  on('session.messages', () => ({ value: w.history }))
+  on('session.messages', (_: any, e: any) => { w.hasIds ||= e?.last !== undefined; return { value: w.history } })
   on('agent.list', () => ({ value: w.agents }))
   on('ui.toast', (_: any, e: any) => { w.toasts.push(e.text ?? String(e)); return { value: undefined } })
   on('model.complete', (_: any, e: any) => {
@@ -316,4 +317,126 @@ test('messages from the app are neither judged nor logged', async ($, on) => {
   expect(w.questions.length).toBe(0)
   expect(last(w).effort).toBe('high')
   expect(await command($, 'log')).toMatch(/No picks/)
+})
+
+const ENTRY: Entry = { id: '1-a', time: 1, chat: 's1', kind: 'chat', text: 'Yes', model: 'Sonnet', effort: 'low', reason: 'r', sure: 0.9, ms: 5, rules: 3 }
+/** The engine's own drawing beneath the mod's. */
+const engine = (on: any) =>
+  on('ui.render', ($: any, e: any) => {
+    const { Text } = $.ui.resolve(e)
+    return <Text>engine row</Text>
+  })
+const row = ($: any, requestId: string, text: string, surface = 'desktop', kind = 'composer') =>
+  $.ui.mount({ plugin: 'auto-model', component: 'UserMessage', requestId, surface, props: { text, origin: { kind }, isExpanded: false } } as any)
+const textOf = async (ui: any, text: RegExp) => ((await ui.find({ type: 'Text', text } as any)) as any)?.text ?? null
+
+test('marker: every message shows its pick, and the row itself stays', async ($, on) => {
+  world(on)
+  engine(on)
+  await start($)
+  await send($, 'Write tests')
+  for (const surface of ['desktop', 'terminal', 'vscode', 'mobile']) {
+    const ui = await row($, 'm1', 'Write tests', surface)
+    expect(await textOf(ui, /engine row/)).toBe('engine row')
+    expect(await textOf(ui, /Sonnet/)).toBe('Sonnet · Low')
+    expect(await textOf(ui, /picked for this chat/)).toBe('picked for this chat')
+    await ui.unmount()
+  }
+  for (const other of [await row($, 'm2', 'never judged'), await row($, 'm3', 'Write tests', 'desktop', 'task-notification')]) {
+    expect(await textOf(other, /engine row/)).toBe('engine row')
+    expect(await textOf(other, /Sonnet/)).toBe(null)
+    await other.unmount()
+  }
+})
+
+test('marker: the same words sent twice keep their own picks', async ($, on) => {
+  const w = world(on)
+  engine(on)
+  await start($)
+  await send($, 'Yes')
+  w.history = [{ role: 'user', text: 'Yes', toolUses: [], uuid: 'u1' }]
+  await step($)
+  w.answer = answer('sonnet', 'high')
+  await send($, 'Yes')
+  w.history = [...w.history, { role: 'assistant', text: 'ok', toolUses: [], uuid: 'x' }, { role: 'user', text: 'Yes', toolUses: [], uuid: 'u2' }]
+  await step($)
+  // a version that names no row ids shows no marker here rather than a wrong one
+  const a = await row($, 'u1', 'Yes')
+  expect(await textOf(a, /Sonnet/)).toBe(w.hasIds ? 'Sonnet · Low' : null)
+  if (!w.hasIds) return a.unmount()
+  await a.unmount()
+  const b = await row($, 'u2', 'Yes')
+  expect(await textOf(b, /Sonnet/)).toBe('Sonnet · High')
+  expect(await textOf(b, /effort raised/)).toBe('effort raised')
+  await b.unmount()
+})
+
+test('marker: without a row id, two different picks for the same words show none', () => {
+  const list = fromEntries([ENTRY, { ...ENTRY, id: '2-b', time: 2, effort: 'high' }])
+  expect(pickFor(list, 'u9', 'Yes')).toBe(null)
+  expect(pickFor(list.slice(0, 1), 'u9', 'Yes')?.effort).toBe('low')
+  expect(pickFor(list, 'u9', 'No')).toBe(null)
+})
+
+test('marker: a subagent shows its own model on its call', async ($, on) => {
+  const w = world(on)
+  engine(on)
+  await start($)
+  w.answer = answer('haiku', 'low')
+  await $.agent.spawn({ tool_use_id: 'tu1', prompt: 'List all files', description: 'List files', subagentType: 'general-purpose', parentModel: 'claude-opus-5-6', provider: { plugin: 'engine', tier: 'builtin' } } as any)
+  const mount = (id: string, tool: string) => $.ui.mount({ plugin: 'auto-model', component: 'ToolUse', requestId: id, surface: 'desktop', props: { tool_use_id: id, tool, input: {}, isRunning: false, isErrored: false, isInterrupted: false } } as any)
+  const ui = await mount('tu1', 'Agent')
+  expect(await textOf(ui, /engine row/)).toBe('engine row')
+  expect(await textOf(ui, /Haiku/)).toBe('Haiku · Low')
+  await ui.unmount()
+  const other = await mount('tu1', 'Bash')
+  expect(await textOf(other, /Haiku/)).toBe(null)
+  await other.unmount()
+})
+
+test('marker: a resumed chat gets its markers back from the log', async ($, on) => {
+  world(on, { store: { 'day:1970-01-01': [{ ...ENTRY, text: 'Write tests', row: 'u1' }, { ...ENTRY, id: '1-z', chat: 'other', text: 'Not mine' }] } })
+  engine(on)
+  await start($)
+  const ui = await row($, 'u1', 'Write tests')
+  expect(await textOf(ui, /Sonnet/)).toBe('Sonnet · Low')
+  await ui.unmount()
+  const other = await row($, 'u2', 'Not mine')
+  expect(await textOf(other, /Sonnet/)).toBe(null)
+  await other.unmount()
+})
+
+test('history: groups the log by chat, newest first', () => {
+  const chats = chatsOf([ENTRY, { ...ENTRY, id: '3', time: 3, chat: 's2', text: 'Newer', model: 'Opus' }, { ...ENTRY, id: '2', time: 2, kind: 'subagent', model: 'Haiku' }, { ...ENTRY, id: '0', chat: '' }])
+  expect(chats.map(c => c.title)).toEqual(['Newer', 'Yes'])
+  expect(chats[1]?.bars.map(b => b.model)).toEqual(['Sonnet', 'Haiku'])
+  const many = chatsOf(Array.from({ length: 30 }, (_, i) => ({ ...ENTRY, id: String(i), time: i })))
+  expect([many[0]?.bars.length, many[0]?.hidden]).toEqual([24, 6])
+})
+
+test('history: the pane opens on command, draws on every surface and follows new picks', async ($, on) => {
+  const opened: any[] = []
+  on('ui.open', (_: any, e: any) => { opened.push(e); return { value: { isPlaced: true } } })
+  const w = world(on)
+  await start($)
+  await send($, 'Write tests')
+  expect(await command($, 'verlauf')).toMatch(/history is open/)
+  expect(opened[0]?.id).toBe('auto-model-history')
+  w.answer = answer('sonnet', 'high')
+  await send($, 'and now the docs')
+  for (const surface of ['desktop', 'terminal', 'vscode', 'mobile'] as const) {
+    const ui = await $.ui.mount({ plugin: 'auto-model', component: 'Pane', requestId: 'auto-model-history', surface, props: { title: 'x', isFocused: false, bodyColumns: 40, placement: 'dock', scroll: { offset: 0, bodyRows: 20 }, view: {} } } as any)
+    expect(await textOf(ui, /Sonnet/)).toBe('Sonnet 2x')
+    expect(await textOf(ui, /Write tests/)).toBe('Write tests')
+    await ui.unmount()
+  }
+})
+
+test('history: without a pane the same comes as text', async ($, on) => {
+  on('ui.open', () => ({ value: { isPlaced: false, reason: 'none' } }))
+  world(on)
+  await start($)
+  expect(await command($, 'history')).toMatch(/No picks yet/)
+  await send($, 'Write tests')
+  expect(await command($, 'history')).toMatch(/"Write tests": Sonnet · Low/)
 })

@@ -2,19 +2,24 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Chat, Effort, Model } from '../types'
-import { amend, append, excerpt, lastPick, load, mark, newId, prune, withMark, type Rating } from './log'
+import { amend, append, excerpt, lastPick, load, mark, newId, prune, withMark, type Entry, type Rating } from './log'
 import {
   alias, canSwitchEffort, CASES, effortFrom, EFFORTS, family, isFromApp, judgePrompt, listPrice, MODEL_NAME, modelFrom, ownWords, parse, question, rank,
   RULES, SCHEMA, shortened, SURE, withoutWindow, type Kind, type Usage, type Verdict,
 } from './logic'
-import { pickLine, pickOf, ratingName, remarks, report } from './report'
+import { effortName, pickLine, pickOf, ratingName, remarks, report } from './report'
 import { textsFor, verb, type Texts } from './texts'
+import { chatsOf, colorOf, countOf, fromEntries, MODELS_SHOWN, pickFor, widthOf, withEntry } from './view'
 
 const EMPTY: Chat = {
   model: null, isSettled: false, effort: null, reason: '', prompts: 0, appModel: '', appEffort: '', isEffortByHand: false, suggestion: null, isJudging: false,
 }
 const chat = atom({ plugin: 'auto-model', key: 'chat' } as const, EMPTY, { shape: 'chat-1' })
 const isOn = atom({ plugin: 'auto-model', key: 'isOn' } as const, true)
+const shown = atom({ plugin: 'auto-model', key: 'shown' } as const, [], { shape: 'shown-1' })
+const past = atom({ plugin: 'auto-model', key: 'past' } as const, [], { shape: 'past-1' })
+const PANE = 'auto-model-history'
+const PAST_DAYS = 14
 
 const PERSON = new Set(['composer', 'bridge', 'sdk'])
 const JUDGE_MS = 6000
@@ -44,6 +49,42 @@ async function lastExchange($: EngineInterface): Promise<{ text: string; hasRepl
 
 async function sessionId($: EngineInterface): Promise<string> {
   return $.session.id().catch(() => '')
+}
+
+/** Logs a pick and shows it: on its row, and in the pane where that was opened. */
+async function record($: EngineInterface, e: Entry) {
+  await update($, shown, list => withEntry(list, e))
+  await append($, e)
+  if ((await read($, past)).length > 0) await refreshPast($)
+}
+async function refreshPast($: EngineInterface) {
+  const chats = chatsOf(await load($, PAST_DAYS))
+  await update($, past, () => chats)
+}
+
+/** Ties the running prompt's pick to its row, so the same words sent again keep their own marker. */
+async function tieToRow($: EngineInterface, id: string) {
+  const pick = (await read($, shown)).find(s => s.id === id)
+  if (!pick || pick.row) return
+  // older versions read no part of the chat: the marker goes by the text there
+  const held = await $.session.messages({ last: 8 }).catch(() => null)
+  const rows = Array.isArray(held) ? held : []
+  for (const m of [...rows].reverse()) {
+    if (m.role !== 'user' || !m.uuid || (await excerpt($, ownWords(m.text), 60)) !== pick.text) continue
+    const row = m.uuid
+    await update($, shown, list => list.map(s => (s.id === id ? { ...s, row } : s)))
+    await amend($, id, x => ({ ...x, row }))
+    return
+  }
+}
+
+async function openHistory($: EngineInterface, t: Texts): Promise<string> {
+  await refreshPast($)
+  const chats = await read($, past)
+  const opened = await $.ui.open({ id: PANE, title: t.history }).catch(() => null)
+  if (opened?.isPlaced) return t.historyOpened
+  if (chats.length === 0) return t.historyEmpty
+  return [t.historyText, ...chats.map(c => `"${c.title}": ${c.bars.map(b => `${b.model} · ${effortName(t, b.effort)}`).join(', ')}`)].join('\n')
 }
 
 async function turn($: EngineInterface, isWanted: boolean) {
@@ -156,7 +197,11 @@ export const register: Register = (on, options) => {
     const stored = await $.store.get('isOn').catch(() => null)
     await update($, isOn, () => stored !== false)
     await prune($).catch(() => undefined)
-    await $.command.register({ name: 'auto-model', description: t.description, argumentHint: 'on | off | switch | too-weak | too-strong | log | stats | report | test' })
+    // a resumed chat gets its markers back from the log
+    const id = await sessionId($)
+    const own = id ? (await load($).catch(() => [])).filter(x => x.chat === id) : []
+    await update($, shown, list => (list.length > 0 ? list : fromEntries(own)))
+    await $.command.register({ name: 'auto-model', description: t.description, argumentHint: 'on | off | switch | history | too-weak | too-strong | log | stats | report | test' })
     return next(e)
   })
 
@@ -167,6 +212,7 @@ export const register: Register = (on, options) => {
       word === 'on' ? (await turn($, true), t.turnedOn)
       : word === 'off' ? (await turn($, false), t.turnedOff)
       : word === 'switch' ? await takeSuggestion($, t)
+      : word === 'history' ? await openHistory($, t)
       : word === 'log' ? await showLog($, t)
       : word === 'stats' ? await showStats($, t)
       : word === 'report' ? report(t, await load($))
@@ -235,7 +281,7 @@ export const register: Register = (on, options) => {
     const runsOn = c.model ?? top
     const id = newId(now)
     if (!isMidTurn) running = id
-    await append($, {
+    await record($, {
       id, time: now, chat: chatId, kind: 'chat', text: await excerpt($, text, 60), model: runsOn ? MODEL_NAME[runsOn] : appModel, effort: c.isEffortByHand ? 'hand' : (c.effort ?? 'app'),
       reason: v?.reason ?? '', sure: v?.sure ?? 0, ms: now - start, rules: RULES, ...(v ? {} : { isOutage: true }), ...(c.suggestion ? { suggestion: MODEL_NAME[c.suggestion] } : {}),
     })
@@ -269,8 +315,8 @@ export const register: Register = (on, options) => {
       }
       const price = r.agentId ? openPrice.get(r.agentId) : undefined
       const ranOn = family(r.model)
-      await append($, {
-        id, time: judged, chat: chatId, kind: 'subagent', text, model: ranOn ? MODEL_NAME[ranOn] : r.model, effort: effort ?? 'app', reason: v?.reason ?? '', sure: v?.sure ?? 0,
+      await record($, {
+        id, time: judged, chat: chatId, kind: 'subagent', ...(e.tool_use_id ? { row: e.tool_use_id } : {}), text, model: ranOn ? MODEL_NAME[ranOn] : r.model, effort: effort ?? 'app', reason: v?.reason ?? '', sure: v?.sure ?? 0,
         ms: judged - start, rules: RULES, ...(v ? {} : { isOutage: true }), ...(price === undefined ? {} : { price }),
       })
       return r
@@ -285,6 +331,7 @@ export const register: Register = (on, options) => {
       const effort = canSwitchEffort(e.model) && e.effort !== undefined ? await effortOfAgent($, e.agentId) : null
       return yield* next(effort ? { ...e, effort } : e)
     }
+    if (e.index === 0 && running !== null) await tieToRow($, running).catch(() => undefined)
     let c = await read($, chat)
     const isAppSwitch = c.appModel !== '' && withoutWindow(c.appModel) !== withoutWindow(e.model)
     const seen = e.effort === undefined ? '' : String(e.effort)
@@ -350,6 +397,75 @@ export const register: Register = (on, options) => {
         <Button key="toggle" plain dimColor={!isActive} label={text} onPress={() => turn($, !isActive)} />
         {isActive && c.suggestion ? <Button key="switch" plain label={`→ ${MODEL_NAME[c.suggestion]}?`} onPress={async () => $.ui.toast(await takeSuggestion($, t))} /> : null}
         {below ?? <Text>{''}</Text>}
+      </Box>
+    )
+  })
+
+  on('ui.render', { component: 'UserMessage' }, async ($, e, next) => {
+    const list = await read($, shown)
+    if (list.length === 0 || !PERSON.has(e.props.origin.kind)) return next(e)
+    const pick = pickFor(list, e.requestId, await excerpt($, ownWords(e.props.text), 60))
+    if (!pick) return next(e)
+    const below = await next(e)
+    const { Box, Text } = $.ui.resolve(e)
+    return (
+      <Box flexDirection="column">
+        {below ?? <Text>{''}</Text>}
+        <Box flexDirection="row" justifyContent="flex-end" alignItems="center" gap={1}>
+          <Text dimColor size="caption">{t.changes[pick.change]}</Text>
+          <Box backgroundColor={colorOf(pick.model)} paddingX={1}>
+            <Text color="#ffffff" size="caption">{`${pick.model} · ${effortName(t, pick.effort)}`}</Text>
+          </Box>
+        </Box>
+      </Box>
+    )
+  })
+
+  on('ui.render', { component: 'ToolUse' }, async ($, e, next) => {
+    if (e.props.tool !== 'Agent') return next(e)
+    const pick = pickFor(await read($, shown), e.requestId, '')
+    if (!pick) return next(e)
+    const below = await next(e)
+    const { Box, Text } = $.ui.resolve(e)
+    return (
+      <Box flexDirection="column">
+        {below ?? <Text>{''}</Text>}
+        <Box flexDirection="row" alignItems="center" gap={1}>
+          <Box backgroundColor={colorOf(pick.model)} paddingX={1}>
+            <Text color="#ffffff" size="caption">{`${pick.model} · ${effortName(t, pick.effort)}`}</Text>
+          </Box>
+          <Text dimColor size="caption">{t.changes[pick.change]}</Text>
+        </Box>
+      </Box>
+    )
+  })
+
+  on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
+    const chats = await read($, past)
+    const { Box, Text } = $.ui.resolve(e)
+    if (chats.length === 0) return <Text dimColor>{t.historyEmpty}</Text>
+    return (
+      <Box flexDirection="column" gap={1}>
+        <Box flexDirection="row" flexWrap="wrap" columnGap={2}>
+          {MODELS_SHOWN.filter(m => countOf(chats, m) > 0).map(m => (
+            <Box key={`key:${m}`} flexDirection="row" alignItems="center" gap={1}>
+              <Box backgroundColor={colorOf(m)} width={2} height={1} />
+              <Text>{`${m} ${countOf(chats, m)}x`}</Text>
+            </Box>
+          ))}
+        </Box>
+        <Text dimColor size="caption">{t.historyKey}</Text>
+        {chats.map(c => (
+          <Box key={c.chat} flexDirection="column">
+            <Text>{c.title}</Text>
+            <Box flexDirection="row" flexWrap="wrap" alignItems="flex-end" columnGap={1}>
+              {c.hidden > 0 ? <Text dimColor size="caption">{t.earlier(c.hidden)}</Text> : null}
+              {c.bars.map((b, i) => (
+                <Box key={`${c.chat}:${i}`} backgroundColor={colorOf(b.model)} width={b.isSubagent ? Math.ceil(widthOf(b.effort) / 2) : widthOf(b.effort)} height={b.isSubagent && e.surface !== 'terminal' ? 0.5 : 1} />
+              ))}
+            </Box>
+          </Box>
+        ))}
       </Box>
     )
   })

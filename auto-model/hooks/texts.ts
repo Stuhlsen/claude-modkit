@@ -1,4 +1,4 @@
-import type { Effort } from '../types'
+import type { Effort, Shown } from '../types'
 import type { Mark } from './log'
 
 const EN = {
@@ -27,7 +27,7 @@ const EN = {
   reason: 'Reason',
   suggestion: (m: string) => `Suggestion: ${m}. /auto-model switch takes it.`,
   rate: 'Rate the last pick: too-weak or too-strong, a short reason after it helps',
-  commands: 'More commands: on, off, switch, log, stats, report, test',
+  commands: 'More commands: on, off, switch, history, log, stats, report, test',
   noSuggestion: 'There is no suggestion right now.',
   switched: (m: string) => `This chat runs on ${m} from the next message. It reads the conversation once from scratch.`,
   suggests: (m: string, why: string) => `Auto-model: ${m} would fit better (${why}). /auto-model switch takes it.`,
@@ -59,6 +59,13 @@ const EN = {
   useLine: (chat: string, sub: string) => `Messages $${chat}, subagents $${sub}`,
   compare: (without: string, withMod: string) => `The same tokens on the app's model: $${without} instead of $${withMod} (rough estimate, without effort and subagents)`,
   lastCases: 'Latest cases that stand out:',
+  changes: { first: 'picked for this chat', model: 'model changed', up: 'effort raised', down: 'effort lowered', same: '', subagent: 'subagent', outage: 'no judgement' } as Record<Shown['change'], string>,
+  history: 'Model history',
+  historyOpened: 'The model history is open.',
+  historyText: 'No pane can be shown here. The same as text:',
+  historyEmpty: 'No picks yet. Send a message in a new chat.',
+  historyKey: 'Each bar is a message, wider means more effort. Subagents are lower.',
+  earlier: (n: number) => `+${n} earlier`,
 }
 export type Texts = typeof EN
 
@@ -88,7 +95,7 @@ const DE: Texts = {
   reason: 'Grund',
   suggestion: m => `Vorschlag: ${m}. /auto-model wechseln übernimmt ihn.`,
   rate: 'Letzte Wahl bewerten: zu-schwach oder zu-stark, gern mit kurzem Grund dahinter',
-  commands: 'Weitere Befehle: an, aus, wechseln, protokoll, statistik, auswertung, test',
+  commands: 'Weitere Befehle: an, aus, wechseln, verlauf, protokoll, statistik, auswertung, test',
   noSuggestion: 'Es gibt gerade keinen Vorschlag.',
   switched: m => `Dieser Chat läuft ab der nächsten Nachricht auf ${m}. Sie liest den Verlauf dabei einmal neu ein.`,
   suggests: (m, why) => `Auto-Modell: ${m} würde besser passen (${why}). /auto-model wechseln übernimmt es.`,
@@ -120,10 +127,17 @@ const DE: Texts = {
   useLine: (chat, sub) => `Nachrichten ${chat} $, Subagents ${sub} $`,
   compare: (without, withMod) => `Dieselben Tokens auf dem Modell der App: ${without} $ statt ${withMod} $ (grobe Schätzung, ohne Effort und Subagents)`,
   lastCases: 'Letzte auffällige Fälle:',
+  changes: { first: 'für diesen Chat gewählt', model: 'Modell gewechselt', up: 'Effort erhöht', down: 'Effort gesenkt', same: '', subagent: 'Subagent', outage: 'keine Einschätzung' },
+  history: 'Modell-Verlauf',
+  historyOpened: 'Der Modell-Verlauf ist offen.',
+  historyText: 'Hier lässt sich kein Seitenfenster zeigen. Dasselbe als Text:',
+  historyEmpty: 'Noch keine Entscheidungen. Schick eine Nachricht in einem neuen Chat.',
+  historyKey: 'Jeder Balken ist eine Nachricht, breiter heißt mehr Effort. Subagents sind flacher.',
+  earlier: n => `+${n} frühere`,
 }
 
 export const textsFor = (language: unknown): Texts => (language === 'de' ? DE : EN)
 
 /** The German words work in every language, so a habit survives a change of the setting. */
-const GERMAN: Record<string, string> = { an: 'on', aus: 'off', wechseln: 'switch', 'zu-schwach': 'too-weak', 'zu-stark': 'too-strong', protokoll: 'log', statistik: 'stats', auswertung: 'report' }
+const GERMAN: Record<string, string> = { an: 'on', aus: 'off', wechseln: 'switch', 'zu-schwach': 'too-weak', 'zu-stark': 'too-strong', protokoll: 'log', statistik: 'stats', auswertung: 'report', verlauf: 'history' }
 export const verb = (word: string) => GERMAN[word.toLowerCase()] ?? word.toLowerCase()

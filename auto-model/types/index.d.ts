@@ -20,8 +20,22 @@ export type Chat = {
   isJudging: boolean
 }
 
+/** One pick as the transcript shows it. */
+export type Shown = {
+  id: string
+  /** The transcript row it belongs to: a message's id, a subagent's call; '' until known. */
+  row: string
+  kind: 'chat' | 'subagent'
+  text: string
+  model: string
+  effort: string
+  change: 'first' | 'model' | 'up' | 'down' | 'same' | 'subagent' | 'outage'
+}
+/** One chat of the history pane. */
+export type PastChat = { chat: string; title: string; time: number; hidden: number; bars: { model: string; effort: string; isSubagent: boolean }[] }
+
 declare module 'claude-code' {
   interface PluginState {
-    'auto-model': { chat: Shaped<Chat>; isOn: boolean }
+    'auto-model': { chat: Shaped<Chat>; isOn: boolean; shown: Shaped<Shown[]>; past: Shaped<PastChat[]> }
   }
 }
