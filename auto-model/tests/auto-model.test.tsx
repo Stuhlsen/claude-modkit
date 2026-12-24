@@ -1,0 +1,319 @@
+import { expect, mock, test } from 'claude-code/testing'
+
+import { finding, report } from '../hooks/report'
+import { masked, type Entry } from '../hooks/log'
+import { effortFrom, ownWords, canSwitchEffort, parse, listPrice, modelFrom, type Verdict } from '../hooks/logic'
+import { textsFor } from '../hooks/texts'
+
+const verdict = (x: Partial<Verdict> = {}): Verdict => ({ model: 'sonnet', effort: 'medium', isClear: true, isRedo: false, sure: 0.9, reason: 'x', ...x })
+const answer = (model: string, effort: string, rest: object = {}) => JSON.stringify({ model, effort, clear: true, redo: false, sure: 0.9, reason: 'test reason', ...rest })
+const USAGE = { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
+
+/** The engine beneath the mod: what the judge answers, what the app is set to, what each request went out as. */
+function world(on: any, start: { answer?: string | null; model?: string; history?: any[]; store?: Record<string, unknown> } = {}) {
+  const w = { answer: start.answer === undefined ? answer('sonnet', 'low') : start.answer, model: start.model ?? 'claude-opus-5-6', history: start.history ?? [], agents: [] as any[], questions: [] as any[], steps: [] as any[], spawns: [] as any[], toasts: [] as string[] }
+  mock.clock(on, { now: 1000 })
+  mock.store(on, start.store ?? {})
+  on('command.register', () => ({ value: { command: 'auto-model' } }))
+  on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
+  on('session.model', () => ({ value: w.model }))
+  on('session.id', () => ({ value: 's1' }))
+  on('session.messages', () => ({ value: w.history }))
+  on('agent.list', () => ({ value: w.agents }))
+  on('ui.toast', (_: any, e: any) => { w.toasts.push(e.text ?? String(e)); return { value: undefined } })
+  on('model.complete', (_: any, e: any) => {
+    w.questions.push(e)
+    return { value: w.answer === null ? { isAnswered: false, reason: 'aborted', usage: USAGE } : { isAnswered: true, text: w.answer, usage: USAGE } }
+  })
+  on('prompt.submit', (_: any, e: any) => ({ text: e.text }))
+  on('turn.complete', (_: any, e: any) => ({ text: e.answer ?? '' }))
+  on('agent.spawn', (_: any, e: any) => { w.spawns.push(e); return { model: e.model ?? e.parentModel, agentId: 'a1' } })
+  on('turn.step', async function* (_: any, e: any) {
+    w.steps.push(e)
+    yield { kind: 'stop', stopReason: 'end_turn', usage: null }
+    return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: 'end_turn', usage: null }
+  })
+  return w
+}
+const start = ($: any) => $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+const send = ($: any, text: string, rest: object = {}) => $.prompt.submit({ text, wait: false, origin: { kind: 'composer' }, ...rest })
+async function step($: any, rest: object = {}) {
+  const s = $.turn.step({ turnId: 't1', index: 0, model: 'claude-opus-5-6', effort: 'high', messageCount: 1, ...rest })
+  for await (const _ of s) void _
+}
+const last = (w: any) => w.steps.at(-1)
+
+test('logic: limits, unsureness and upper bound', () => {
+  expect(effortFrom(verdict({ effort: 'max' }), 'low', 'xhigh')).toBe('xhigh')
+  expect(effortFrom(verdict({ effort: 'low', sure: 0.4 }), 'low', 'xhigh')).toBe('medium')
+  expect(effortFrom(verdict({ effort: 'high', sure: 0.4 }), 'low', 'xhigh')).toBe('high')
+  expect(modelFrom(verdict({ model: 'fable' }), 'opus', 'sonnet')).toBe('opus')
+  expect(modelFrom(verdict({ model: 'haiku' }), 'opus', 'sonnet')).toBe('sonnet')
+  expect(modelFrom(verdict({ model: 'haiku', sure: 0.5 }), 'opus', 'sonnet')).toBe('opus')
+  expect(modelFrom(verdict({ model: 'haiku' }), 'haiku', 'sonnet')).toBe('haiku')
+})
+
+test('logic: effort changes only where the cache survives', () => {
+  for (const id of ['claude-opus-5-6', 'claude-opus-5-5', 'claude-sonnet-5-6[1m]', 'claude-haiku-5-5', 'claude-fable-5-2', 'claude-opus-6', 'sonnet', 'opus[1m]']) expect(canSwitchEffort(id)).toBe(true)
+  for (const id of ['claude-opus-4-8', 'claude-opus-5', 'claude-sonnet-5', 'claude-fable-5', 'claude-haiku-4-5-20251001', 'gpt-x']) expect(canSwitchEffort(id)).toBe(false)
+})
+
+test('logic: reads answers, strips app blocks, prices', () => {
+  expect(parse('```json\n' + answer('opus', 'high') + '\n```')?.model).toBe('opus')
+  expect(parse('{"model":"gpt","effort":"high"}')).toBe(null)
+  expect(parse('broken')).toBe(null)
+  expect(ownWords('<system-reminder>much text</system-reminder>\nHello')).toBe('Hello')
+  expect(listPrice({ model: 'claude-opus-5-6', input_tokens: 0, output_tokens: 1_000_000 })).toBe(20)
+})
+
+test('the first prompt sets model and effort, later ones only the effort', async ($, on) => {
+  const w = world(on)
+  await start($)
+  await send($, 'Write tests for date.ts')
+  await step($)
+  expect(last(w).model).toBe('sonnet')
+  expect(last(w).effort).toBe('low')
+  w.answer = answer('haiku', 'medium')
+  await send($, 'and now the docs')
+  await step($, { turnId: 't2' })
+  expect(last(w).model).toBe('sonnet')
+  expect(last(w).effort).toBe('medium')
+})
+
+test('a harder task later: only a suggestion, the switch on command', async ($, on) => {
+  const w = world(on)
+  await start($)
+  await send($, 'Write tests')
+  w.answer = answer('opus', 'high')
+  await send($, 'Find the sporadic data loss')
+  await step($)
+  expect(last(w).model).toBe('sonnet')
+  await ($ as any).command.run({ command: 'auto-model', args: 'switch' })
+  await step($)
+  expect(last(w).model).toBe('claude-opus-5-6')
+})
+
+test('a greeting settles no model', async ($, on) => {
+  const w = world(on, { answer: answer('haiku', 'low', { clear: false }) })
+  await start($)
+  await send($, 'hi')
+  await step($)
+  expect(last(w).model).toBe('claude-opus-5-6')
+  w.answer = answer('sonnet', 'medium')
+  w.history = [{ role: 'user', text: 'hi', toolUses: [] }, { role: 'assistant', text: 'Hello!', toolUses: [] }]
+  await send($, 'Write tests')
+  await step($, { turnId: 't2' })
+  expect(last(w).model).toBe('sonnet')
+})
+
+test('a resumed chat keeps the app model', async ($, on) => {
+  const w = world(on, { history: [{ role: 'user', text: 'old', toolUses: [] }, { role: 'assistant', text: 'Reply', toolUses: [] }] })
+  await start($)
+  await send($, 'Write tests')
+  await step($)
+  expect(last(w).model).toBe('claude-opus-5-6')
+  expect(last(w).effort).toBe('low')
+})
+
+test('a pick in the app wins: model and effort', async ($, on) => {
+  const w = world(on)
+  await start($)
+  await send($, 'Write tests')
+  await step($)
+  await step($, { turnId: 't2', effort: 'max' })
+  expect(last(w).effort).toBe('max')
+  w.model = 'claude-fable-5-2'
+  await send($, 'go on')
+  await step($, { turnId: 't3', model: 'claude-fable-5-2', effort: 'max' })
+  expect(last(w).model).toBe('claude-fable-5-2')
+  await ($ as any).command.run({ command: 'auto-model', args: 'on' })
+  await step($, { turnId: 't4', model: 'claude-fable-5-2', effort: 'max' })
+  expect(last(w).effort).toBe('low')
+})
+
+test('without a judgement the app settings hold', async ($, on) => {
+  const w = world(on)
+  await start($)
+  await send($, 'Write tests')
+  w.answer = null
+  await send($, 'one more thing')
+  await step($)
+  expect(last(w).effort).toBe('high')
+})
+
+test('a background notice inherits no low effort', async ($, on) => {
+  const w = world(on)
+  await start($)
+  await send($, 'thanks')
+  await $.prompt.submit({ text: 'finished', wait: false, origin: { kind: 'task-notification' } })
+  await step($)
+  expect(last(w).effort).toBe('high')
+  expect(w.questions.length).toBe(1)
+})
+
+test('a message typed mid-turn only raises the effort', async ($, on) => {
+  const w = world(on, { answer: answer('opus', 'high') })
+  await start($)
+  await send($, 'hard')
+  w.answer = answer('haiku', 'low')
+  await send($, 'oh, thanks', { turnId: 't1' })
+  await step($, { index: 1 })
+  expect(last(w).effort).toBe('high')
+})
+
+test('off stays off, after a restart too', async ($, on) => {
+  const w = world(on, { store: { isOn: false } })
+  await start($)
+  await send($, 'Write tests')
+  await step($)
+  expect(w.questions.length).toBe(0)
+  expect(last(w).model).toBe('claude-opus-5-6')
+  expect(last(w).effort).toBe('high')
+})
+
+const START = { tool_use_id: 'u1', prompt: 'List all files', description: 'List files', subagentType: 'general-purpose', provider: { plugin: 'engine', tier: 'core' }, parentModel: 'claude-opus-5-6', background: true, fork: false }
+
+test('a subagent gets its own model and effort', async ($, on) => {
+  const w = world(on, { answer: answer('haiku', 'low') })
+  await start($)
+  await ($ as any).agent.spawn(START)
+  expect(w.spawns[0].model).toBe('haiku')
+  w.agents = [{ id: 'a1', description: 'List files' }]
+  await step($, { agentId: 'a1', model: 'claude-haiku-5-5' })
+  expect(last(w).effort).toBe('low')
+  expect(last(w).model).toBe('claude-haiku-5-5')
+})
+
+test('subagent: a named model, an own effort and forks stay untouched', async ($, on) => {
+  const w = world(on, { answer: answer('haiku', 'low') })
+  await start($)
+  await ($ as any).agent.spawn({ ...START, model: 'opus' })
+  expect(w.spawns[0].model).toBe('opus')
+  w.agents = [{ id: 'a1', description: 'List files', effort: 'xhigh' }]
+  await step($, { agentId: 'a1', effort: 'xhigh' })
+  expect(last(w).effort).toBe('xhigh')
+  const before = w.questions.length
+  await ($ as any).agent.spawn({ ...START, fork: true })
+  expect(w.questions.length).toBe(before)
+})
+
+test('the footer shows the pick', async ($, on) => {
+  world(on)
+  on('ui.render', ($, e) => {
+    const { Text } = $.ui.resolve(e)
+    return <Text>engine</Text>
+  })
+  await start($)
+  await send($, 'Write tests')
+  for (const surface of ['desktop', 'terminal'] as const) {
+    const ui = await $.ui.mount({ plugin: 'auto-model', component: 'SessionMode', surface, props: { modes: [] } } as any)
+    expect((await ui.find({ key: 'toggle' } as any) as any)?.props?.label ?? (await ui.find({ key: 'toggle' } as any))?.text).toMatch(/Sonnet · Low/)
+    await ui.unmount()
+  }
+})
+
+const command = async ($: any, args: string) => (await $.command.run({ command: 'auto-model', args })).text as string
+const end = ($: any, rest: object = {}) => $.turn.complete({ answer: 'ok', durationMs: 1, isAborted: false, reason: 'answer', turnId: 't1', ...rest })
+const SPENT = { model: 'claude-sonnet-5-6', input_tokens: 1_000_000, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
+
+test('log: credentials are masked', () => {
+  expect(masked('take example-abcdefghijklmnop0123456789 please')).toBe('take [masked] please')
+  expect(masked('password: Hunter123 and go')).toBe('password: [masked] and go')
+  expect(masked('Write tests for date.ts')).toBe('Write tests for date.ts')
+})
+
+test('log: own rating with a note, use and comparison', async ($, on) => {
+  world(on)
+  await start($)
+  expect(await command($, 'zu-schwach')).toMatch(/no pick/)
+  await send($, 'Write tests')
+  await step($)
+  await end($, { usage: SPENT })
+  expect(await command($, 'too-weak missed a bug')).toMatch(/Sonnet · Low was too weak/)
+  const a = await command($, 'report')
+  expect(a).toMatch(/Wrong picks for messages: 1/)
+  expect(a).toMatch(/missed a bug/)
+  expect(a).toMatch(/\$4\.00 instead of \$2\.00/)
+})
+
+test('log: a repeat and an interrupt land on the right pick', async ($, on) => {
+  const w = world(on)
+  await start($)
+  await send($, 'first task')
+  await end($)
+  w.answer = answer('sonnet', 'high', { redo: true })
+  await send($, 'that is wrong')
+  await end($, { isAborted: true, reason: 'aborted' })
+  const p = (await command($, 'log')).split('\n')
+  expect(p[0]).toMatch(/first task.*asked again/)
+  expect(p[1]).toMatch(/that is wrong.*interrupted/)
+  expect(p[1]).not.toMatch(/asked again/)
+})
+
+test('log: a switch in the app is noted with its direction', async ($, on) => {
+  const w = world(on)
+  await start($)
+  await send($, 'first task')
+  await step($)
+  await send($, 'second task')
+  await step($, { turnId: 't2', effort: 'max' })
+  w.model = 'claude-fable-5-2'
+  await send($, 'third task')
+  const p = (await command($, 'log')).split('\n')
+  expect(p[0]).not.toMatch(/\[/)
+  expect(p[1]).toMatch(/effort raised, larger model picked/)
+})
+
+test('log: an outage is counted, but is no wrong pick', async ($, on) => {
+  world(on, { answer: null })
+  await start($)
+  await send($, 'Write tests')
+  expect(await command($, 'report')).toMatch(/No answer from Haiku: 1 \(100 %\)/)
+  expect(await command($, 'too-strong')).toMatch(/no pick/)
+})
+
+test('log: use of subagents, even if the end is told before the start', async ($, on) => {
+  world(on, { answer: answer('haiku', 'low') })
+  await start($)
+  await end($, { agentId: 'a1', usage: SPENT })
+  await ($ as any).agent.spawn(START)
+  await end($, { agentId: 'a1', usage: SPENT })
+  expect(await command($, 'report')).toMatch(/subagents \$4\.00/)
+})
+
+test('log: entries older than 90 days are dropped', async ($, on) => {
+  world(on, { store: { 'day:1969-01-01': [{ id: '0-x', time: 0, chat: '', kind: 'chat', text: 'ancient', model: 'Sonnet', effort: 'low', reason: 'r', sure: 0.9, ms: 5, rules: 1 }] } })
+  await start($)
+  expect(await command($, 'log')).toMatch(/No picks/)
+})
+
+test('German setting: texts, reasons and commands', async ($, on) => {
+  const w = world(on)
+  await start($)
+  await send($, 'Write tests')
+  expect(await command($, 'zu-schwach')).toMatch(/was too weak/)
+  expect(w.questions[0].system).toMatch(/in English/)
+  expect(textsFor('de').effort.low).toBe('Niedrig')
+  expect(Object.keys(textsFor('de'))).toEqual(Object.keys(textsFor('en')))
+})
+
+test('report: a rating by hand wins, a pick that stands out is flagged', () => {
+  const e = (x: Partial<Entry> = {}): Entry => ({ id: '1-a', time: 1000, chat: 's', kind: 'chat', text: 't', model: 'Sonnet', effort: 'low', reason: 'g', sure: 0.9, ms: 1, rules: 2, ...x })
+  expect(finding(e({ rating: 'too-strong', marks: ['model-hoch'] }))).toBe('strong')
+  expect(finding(e({ marks: ['redo'] }))).toBe('hint')
+  expect(finding(e({ marks: ['suggestion-taken'] }))).toBe(null)
+  const many = [...Array(8)].map(() => e())
+  expect(report(textsFor('en'), [...many, e({ rating: 'too-weak' }), e({ rating: 'too-weak' })])).toMatch(/! Chat {2}Sonnet · Low: 10x, too weak 2/)
+  expect(report(textsFor('en'), many)).not.toMatch(/! Chat/)
+  expect(report(textsFor('en'), [])).toBe('No data yet.')
+})
+
+test('messages from the app are neither judged nor logged', async ($, on) => {
+  const w = world(on)
+  await start($)
+  await send($, '<system-reminder>Note</system-reminder>\n<side-sessions-event>None of the sessions is working</side-sessions-event>')
+  await step($)
+  expect(w.questions.length).toBe(0)
+  expect(last(w).effort).toBe('high')
+  expect(await command($, 'log')).toMatch(/No picks/)
+})

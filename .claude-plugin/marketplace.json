@@ -1,12 +1,12 @@
 {
-  "name": "eigene-mods",
+  "name": "stuhlsen-mods",
   "owner": { "name": "Stuhlsen" },
-  "metadata": { "description": "Geprüfte und eigene Mods für Claude Code" },
+  "metadata": { "description": "Mods for the Claude Code desktop app, each pinned to a reviewed version" },
   "plugins": [
     {
-      "name": "auto-modell",
-      "source": "./auto-modell",
-      "description": "Wählt Modell und Effort automatisch"
+      "name": "auto-model",
+      "source": "./auto-model",
+      "description": "Picks the model for each chat and the effort for each message automatically"
     },
     {
       "name": "plan-progress",
@@ -16,7 +16,7 @@
         "path": "plugins/plan-progress",
         "sha": "aa1c260a1fd0f73f7845262ac0937ed21832793a"
       },
-      "description": "Fortschrittsbalken über dem Eingabefeld (von zycck, geprüft 24.12.2026)"
+      "description": "Live progress bars above the prompt (by zycck, reviewed 2026-12-24)"
     },
     {
       "name": "flightdeck",
@@ -25,7 +25,7 @@
         "repo": "scasella/claude-flightdeck",
         "sha": "626cc0b46d417f81bbff9f5ba3b49abaf8912a85"
       },
-      "description": "Seitenfenster mit Modell, Kosten und Subagents (von scasella, geprüft 24.12.2026)"
+      "description": "A side pane with model, cost, permission checks and subagents (by scasella, reviewed 2026-12-24)"
     }
   ]
 }

@@ -1,0 +1,15 @@
+{
+  "name": "auto-model",
+  "version": "0.3.0",
+  "description": "Picks the model for each chat and the effort for each message automatically, subagents included",
+  "author": { "name": "Stuhlsen", "url": "https://github.com/Stuhlsen" },
+  "license": "MIT",
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "language": { "type": "string", "title": "Language", "description": "Language of the mod's own texts and of the reasons it logs.", "default": "en", "options": ["en", "de"] },
+    "effortMin": { "type": "string", "title": "Lowest effort", "description": "The mod never picks less than this.", "default": "low", "options": ["low", "medium", "high", "xhigh", "max"] },
+    "effortMax": { "type": "string", "title": "Highest effort", "description": "The mod never picks more than this.", "default": "xhigh", "options": ["low", "medium", "high", "xhigh", "max"] },
+    "chatMin": { "type": "string", "title": "Smallest model for chats", "description": "A chat never runs on a smaller model. The upper limit is always the model set in the app.", "default": "sonnet", "options": ["haiku", "sonnet", "opus"] },
+    "subagents": { "type": "boolean", "title": "Steer subagents too", "description": "Picks model and effort for the built-in subagents to match their part of the work.", "default": true }
+  }
+}

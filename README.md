@@ -1,34 +1,145 @@
-# Mods für Claude Code
+# Claude Code desktop mods
 
-| Mod | Zweck | Herkunft |
+Three mods that make the **Code tab of the Claude desktop app** easier to follow and easier on your usage. One catalog, plain instructions, no terminal needed.
+
+| Mod | What you get | Made by |
 |---|---|---|
-| [auto-modell](auto-modell/README.md) | wählt automatisch Modell und Effort | eigener Mod, liegt in diesem Repo |
-| [plan-progress](https://github.com/zycck/claude-mods) | Fortschrittsbalken über dem Eingabefeld | zycck, MIT, Commit `aa1c260` |
-| [flightdeck](https://github.com/scasella/claude-flightdeck) | Seitenfenster mit Modell, Kosten und Subagents | scasella, MIT, Version 0.6.2, Commit `626cc0b` |
+| **[auto-model](#auto-model)** | Claude picks a fitting model for each chat and the right effort for each message | this repository |
+| **[plan-progress](#plan-progress)** | A live progress bar above the prompt box, so you see how far a task is | [zycck](https://github.com/zycck/claude-mods) |
+| **[flightdeck](#flightdeck)** | A side pane with model, context, cost, permission checks and subagents | [scasella](https://github.com/scasella/claude-flightdeck) |
 
-Fremde Mods sind nicht kopiert, sondern in `.claude-plugin/marketplace.json` auf genau den geprüften Commit festgelegt. Neue Versionen kommen erst nach einer Prüfung dazu.
+New to Claude Code? Start with **[Getting started](docs/getting-started.md)**. It explains the app, models, effort and mods in plain words.
 
-## Einrichten
+> This is a community project. It is not made, endorsed or supported by Anthropic.
 
-Der Rechner braucht Claude Code und das GitHub-Programm `gh`, denn das Repo ist privat.
+## Install in the desktop app
+
+You need the [Claude desktop app](https://code.claude.com/docs/en/desktop-quickstart) with a paid Claude plan.
+
+1. Open the **Code** tab and start a local session.
+2. Type `/status` and check the **Claude Code** row. It should say 2.1.308 or newer. If not, update the app.
+3. Click **+** next to the prompt box and open the plugin browser: **Add plugins**, or **Plugins** and then **Browse plugins**.
+4. Add this marketplace: `Stuhlsen/claude-code-desktop-mods`
+5. Pick the mods you want and install them for your user account.
+6. Type `/reload-plugins`, or start a new session.
+
+The menu entries differ a little between app versions. The official guide is [Install plugins in the desktop app](https://code.claude.com/docs/en/desktop#install-plugins).
+
+<details>
+<summary>Install from a terminal instead</summary>
+
+This needs the separate [`claude` command](https://code.claude.com/docs/en/quickstart). Mods installed this way show up in the desktop app too.
 
 ```sh
-gh auth login
-gh auth setup-git
-gh repo clone Stuhlsen/claude-eigene-mods ~/claude-eigene-mods
-bash ~/claude-eigene-mods/einrichten.sh
+claude plugin marketplace add Stuhlsen/claude-code-desktop-mods
+claude plugin install auto-model@stuhlsen-mods
+claude plugin install plan-progress@stuhlsen-mods
+claude plugin install flightdeck@stuhlsen-mods
 ```
 
-Das Skript installiert alle drei Mods und ergänzt die [Balken-Regel](regeln/fortschrittsbalken.md) in `~/.claude/CLAUDE.md`.
+On macOS, Linux or Git Bash, [`setup.sh`](setup.sh) does all of it in one go, and updates everything when you run it again. It also adds the [progress bar rule](rules/progress-bars.md) to your `~/.claude/CLAUDE.md`.
 
-## Aktualisieren
+</details>
+
+## The mods
+
+### auto-model
+
+Most people leave the model picker on the strongest model and pay for it with their usage limits, even for "rename this file". auto-model looks at each message first and decides what the work needs.
+
+```mermaid
+flowchart LR
+    A[Your message] --> B[Haiku judges<br>how hard the work is]
+    B --> C{First message<br>of the chat?}
+    C -- yes --> D[Pick model<br>and effort]
+    C -- no --> E[Pick effort only]
+    D --> F[Claude works]
+    E --> F
+    F --> G[Subagents get their own<br>model and effort]
+```
+
+- **It never goes above your choice.** The model set in the app is the upper limit.
+- **You stay in charge.** Change model or effort in the app, and that holds for the chat.
+- **When unsure, it plays safe** and keeps the model you set.
+- **It can learn from you.** `/auto-model too-weak` marks a wrong pick, `/auto-model report` shows how well it does.
+
+The footer shows the current pick, for example `Auto: Sonnet · Low`. Click it to turn the mod off or on.
+
+What it costs: about one extra second per message, and one short Haiku request on your own plan. All details, commands and limits are in the **[auto-model guide](auto-model/README.md)**.
+
+### plan-progress
+
+Claude splits a task into steps, and the bar fills as it works. It turns green when the task is done and tells you when Claude needs an answer.
+
+![A progress bar above the prompt box of the Claude desktop app](https://raw.githubusercontent.com/zycck/claude-mods/aa1c260a1fd0f73f7845262ac0937ed21832793a/media/plan-progress.gif)
+
+*Recording by [zycck](https://github.com/zycck/claude-mods), MIT license.*
+
+Claude has to create the bar itself and sometimes skips it. The [progress bar rule](rules/progress-bars.md) makes that rarer: paste it into the file `CLAUDE.md` in the `.claude` folder of your home directory.
+
+Commands: `/progress` shows or hides the bars, `/plan-progress-settings` opens the settings.
+
+### flightdeck
+
+Type `/flightdeck` to open a pane that shows what is going on: model and effort, how full the context is, cost, usage limits, permission checks and every running subagent.
+
+![The flightdeck pane next to a session](https://raw.githubusercontent.com/scasella/claude-flightdeck/626cc0b46d417f81bbff9f5ba3b49abaf8912a85/docs/media/docked-pane.png)
+
+*Screenshot by [scasella](https://github.com/scasella/claude-flightdeck), MIT license. It shows the terminal version. The desktop app draws the same content in its own style.*
+
+By default the pane opens with every session. If you prefer to open it yourself, turn off **Open on start** in the plugin's settings.
+
+Together with auto-model it shows the model that really runs, not the one set in the app.
+
+## Is this safe?
+
+A mod is code that runs with your permissions. Anthropic's advice is to [install mods only from people you trust](https://code.claude.com/docs/en/plugins/mods/overview#decide-whether-to-trust-a-mod), and that includes this repository. Here is what we checked, so you can decide for yourself:
+
+| Mod | Reviewed version | Network | Reads | Changes |
+|---|---|---|---|---|
+| auto-model | 0.3.0, in this repository | Haiku requests through Claude Code, on your own plan | your message and the last exchange | model and effort of a request |
+| plan-progress | [`aa1c260`](https://github.com/zycck/claude-mods/tree/aa1c260a1fd0f73f7845262ac0937ed21832793a) (1.0.0) | a version check at the GitHub API, which you can turn off | the plan Claude sends it, subagent activity, your system language and theme (through small system commands) | adds a tool and a short instruction for Claude. Its **Update** button runs `claude plugin update`. |
+| flightdeck | [`626cc0b`](https://github.com/scasella/claude-flightdeck/tree/626cc0b46d417f81bbff9f5ba3b49abaf8912a85) (0.6.2) | none | tool calls, prompts, subagent answers, for display | nothing |
+
+- **Pinned versions.** The two mods from other authors are not copied. The [catalog](.claude-plugin/marketplace.json) points to the exact commit that was reviewed, so a new version cannot reach you unnoticed through this catalog.
+- **What "reviewed" means.** The code was read with the help of Claude, looking for network access, started programs, file access and changes to prompts or permissions. It is not a professional security audit.
+- **Check it yourself.** `claude plugin validate <folder>` lists what a mod hooks into and calls, without running it.
+
+## Update or remove
+
+In the app, click **+**, then **Plugins**, then **Manage plugins** to update, turn off or remove a mod. From a terminal:
 
 ```sh
-bash ~/claude-eigene-mods/einrichten.sh
+claude plugin marketplace update stuhlsen-mods
+claude plugin update auto-model@stuhlsen-mods
+claude plugin uninstall auto-model@stuhlsen-mods
 ```
 
-## Einen fremden Mod auf eine neue Version heben
+## Good to know
 
-1. Änderungen seit dem festgelegten Commit lesen: Netzwerk, Prozesse, Dateizugriffe, Eingriffe in Prompts und Berechtigungen.
-2. `claude plugin validate` auf den neuen Stand ausführen.
-3. `sha` und Prüfdatum in `.claude-plugin/marketplace.json` und die Tabelle oben anpassen, dann committen und pushen.
+- **Local sessions only.** Plugins from your computer are [not available in cloud sessions or WSL sessions](https://code.claude.com/docs/en/desktop#install-plugins).
+- **Tested on** Windows 11 with Claude Code 2.1.355 (desktop app) and 2.1.308 (terminal). Reports from macOS and Linux are welcome.
+- **Nothing happens after installing?** Type `/reload-plugins`. If that does not help, see [Why a mod does nothing](https://code.claude.com/docs/en/plugins/mods/troubleshoot#find-out-why-a-mod-does-nothing).
+
+Something is wrong or unclear? [Open an issue](https://github.com/Stuhlsen/claude-code-desktop-mods/issues). Wrong picks by auto-model are especially useful: tell us the message, what it picked and what would have been right. Please leave out private details.
+
+If this helped you, a star helps others find it.
+
+## Sources and credits
+
+**Mods**
+- [zycck/claude-mods](https://github.com/zycck/claude-mods): plan-progress by Kirill Serditov, MIT license
+- [scasella/claude-flightdeck](https://github.com/scasella/claude-flightdeck): flightdeck by Stephen Casella, MIT license
+- [HeyCubit/effortless](https://github.com/HeyCubit/effortless): showed that letting Claude choose the effort is a good idea. auto-model is written from scratch.
+
+**Official documentation**
+- [Get started with the desktop app](https://code.claude.com/docs/en/desktop-quickstart)
+- [Mods overview](https://code.claude.com/docs/en/plugins/mods/overview) and [Plugin security and trust](https://code.claude.com/docs/en/plugins/security)
+- [Model configuration and effort levels](https://code.claude.com/docs/en/model-config)
+- [How Claude Code uses prompt caching](https://code.claude.com/docs/en/prompt-caching)
+
+auto-model and these pages were written with Claude Code. Claude and Claude Code are products of Anthropic.
+
+## License
+
+[MIT](LICENSE) for everything in this repository. The linked mods have their own MIT licenses.

@@ -1,0 +1,356 @@
+import { atom, read, update } from 'claude-code'
+import type { EngineInterface, Register } from 'claude-code'
+
+import type { Chat, Effort, Model } from '../types'
+import { amend, append, excerpt, lastPick, load, mark, newId, prune, withMark, type Rating } from './log'
+import {
+  alias, canSwitchEffort, CASES, effortFrom, EFFORTS, family, isFromApp, judgePrompt, listPrice, MODEL_NAME, modelFrom, ownWords, parse, question, rank,
+  RULES, SCHEMA, shortened, SURE, withoutWindow, type Kind, type Usage, type Verdict,
+} from './logic'
+import { pickLine, pickOf, ratingName, remarks, report } from './report'
+import { textsFor, verb, type Texts } from './texts'
+
+const EMPTY: Chat = {
+  model: null, isSettled: false, effort: null, reason: '', prompts: 0, appModel: '', appEffort: '', isEffortByHand: false, suggestion: null, isJudging: false,
+}
+const chat = atom({ plugin: 'auto-model', key: 'chat' } as const, EMPTY, { shape: 'chat-1' })
+const isOn = atom({ plugin: 'auto-model', key: 'isOn' } as const, true)
+
+const PERSON = new Set(['composer', 'bridge', 'sdk'])
+const JUDGE_MS = 6000
+/** After this many prompts a chat that never showed what it is about stays on the app's model. */
+const OPEN_UNTIL = 3
+
+async function judge($: EngineInterface, t: Texts, text: string, history: string, kind: Kind): Promise<Verdict | null> {
+  const r = await $.model
+    .complete({ model: 'haiku', system: judgePrompt(t.judgeLanguage), prompt: question(text, history, kind), maxTokens: 300, effort: 'low', schema: SCHEMA, timeoutMs: JUDGE_MS })
+    .catch(() => null)
+  return r?.isAnswered ? parse(r.text) : null
+}
+
+/** The last exchange, the reply by its end: that is where a question or a proposal sits. */
+async function lastExchange($: EngineInterface): Promise<{ text: string; hasReply: boolean }> {
+  const held = await $.session.messages().catch(() => null)
+  const rows = held ?? []
+  const last = (role: 'user' | 'assistant') => [...rows].reverse().find(m => m.role === role && ownWords(m.text))
+  const user = last('user')
+  const reply = last('assistant')
+  return {
+    // unread, the chat may be long: then it keeps the app's model
+    hasReply: held === null || rows.some(m => m.role === 'assistant'),
+    text: [user && `User: ${shortened(ownWords(user.text), 600)}`, reply && `Assistant: ${ownWords(reply.text).slice(-1800)}`].filter(Boolean).join('\n\n'),
+  }
+}
+
+async function sessionId($: EngineInterface): Promise<string> {
+  return $.session.id().catch(() => '')
+}
+
+async function turn($: EngineInterface, isWanted: boolean) {
+  await update($, isOn, () => isWanted)
+  await $.store.set('isOn', isWanted).catch(() => undefined)
+  // turned on again, the effort the person set earlier in this chat no longer holds the mod back
+  if (isWanted) await update($, chat, c => ({ ...c, isEffortByHand: false, appEffort: '' }))
+}
+
+async function takeSuggestion($: EngineInterface, t: Texts): Promise<string> {
+  const c = await read($, chat)
+  if (!c.suggestion) return t.noSuggestion
+  const to = c.suggestion
+  await mark($, await sessionId($), 'suggestion-taken')
+  await update($, chat, x => ({ ...x, suggestion: null, isSettled: true, model: to === family(x.appModel) ? null : to }))
+  return t.switched(MODEL_NAME[to])
+}
+
+async function status($: EngineInterface, t: Texts): Promise<string> {
+  const c = await read($, chat)
+  if (!(await read($, isOn))) return t.off
+  const model = c.model ?? family(c.appModel)
+  return [
+    `${t.model}: ${model ? MODEL_NAME[model] : t.asInApp} (${c.model ? t.picked : t.fromApp})`,
+    `Effort: ${c.isEffortByHand ? t.effortByYou : c.effort ? `${t.effort[c.effort]} (${t.automatic})` : t.asInApp}`,
+    c.reason && `${t.reason}: ${c.reason}`,
+    c.suggestion && t.suggestion(MODEL_NAME[c.suggestion]),
+    t.rate,
+    t.commands,
+  ].filter(Boolean).join('\n')
+}
+
+async function showLog($: EngineInterface, t: Texts): Promise<string> {
+  const all = (await load($)).slice(-15)
+  if (all.length === 0) return t.emptyLog
+  return all
+    .map(x => `${new Date(x.time).toISOString().slice(5, 16).replace('T', ' ')} UTC  ${pickLine(t, x)}  ${x.isOutage ? t.noVerdict : `${x.reason} (${Math.round(x.sure * 100)} %)`}  "${x.text}"${remarks(t, x) ? `  [${remarks(t, x)}]` : ''}`)
+    .join('\n')
+}
+
+async function showStats($: EngineInterface, t: Texts): Promise<string> {
+  const sums = new Map<string, { n: number; price: number }>()
+  for (const x of await load($)) {
+    const s = sums.get(pickLine(t, x)) ?? { n: 0, price: 0 }
+    sums.set(pickLine(t, x), { n: s.n + 1, price: s.price + (x.price ?? 0) })
+  }
+  if (sums.size === 0) return t.noData
+  return [t.statsHead, ...[...sums].map(([k, s]) => `${k}: ${s.n}x${s.price > 0 ? `, $${s.price.toFixed(2)}` : ''}`)].join('\n')
+}
+
+/** The person's own verdict on this chat's last pick, with a note if they gave one. */
+async function rate($: EngineInterface, t: Texts, rating: Rating, note: string): Promise<string> {
+  const e = await lastPick($, await sessionId($))
+  if (!e) return t.nothingToRate
+  const short = note ? await excerpt($, note, 200) : ''
+  await amend($, e.id, x => ({ ...x, rating, ...(short ? { note: short } : {}) }))
+  return t.rated(pickOf(t, e), ratingName(t, rating), e.text)
+}
+
+async function selfTest($: EngineInterface, t: Texts): Promise<string> {
+  const rows = await Promise.all(
+    CASES.map(async c => {
+      const start = await $.clock.now()
+      const v = await judge($, t, c.text, c.history ?? '', 'chat')
+      const ms = (await $.clock.now()) - start
+      const isRight = !!v && c.models.includes(v.model) && c.efforts.includes(v.effort) && (c.clear === undefined || c.clear === v.isClear) && (c.redo === undefined || c.redo === v.isRedo)
+      const got = v ? `${v.model}/${v.effort} ${v.sure}${v.isClear ? '' : ' unclear'}${v.isRedo ? ' redo' : ''} (${v.reason})` : t.noAnswer
+      return { isRight, line: `${isRight ? '✓' : '✗'} ${got} ${ms} ms  "${c.text.slice(0, 60)}"${isRight ? '' : `  ${t.expected} ${c.models.join('|')}/${c.efforts.join('|')}`}` }
+    }),
+  )
+  return [t.passed(rows.filter(r => r.isRight).length, rows.length), ...rows.map(r => r.line)].join('\n')
+}
+
+// the effort picked for each subagent; null: leave it alone
+const agentEffort = new Map<string, Effort | null>()
+const checked = new Set<string>()
+let waiting: { description: string; effort: Effort }[] = []
+// a subagent's log entry; a run that ended before its spawn was answered leaves its price here
+const agentEntry = new Map<string, string>()
+const openPrice = new Map<string, number>()
+async function effortOfAgent($: EngineInterface, id: string): Promise<Effort | null> {
+  const known = agentEffort.get(id)
+  if (known !== undefined && checked.has(id)) return known
+  const row = (await $.agent.list().catch(() => [])).find(a => a.id === id)
+  // its first request can come before the spawn has told its id: found by its description then
+  const found = known ?? waiting.find(x => x.description === row?.description)?.effort ?? null
+  // an effort set for this very agent (its definition's or the call's) stands
+  const effort = row?.effort === undefined ? found : null
+  agentEffort.set(id, effort)
+  checked.add(id)
+  return effort
+}
+
+const oneOf = <T extends string>(v: unknown, list: readonly T[], fallback: T): T => list.find(x => x === v) ?? fallback
+
+export const register: Register = (on, options) => {
+  const t = textsFor(options?.language)
+  const effortMin = oneOf<Effort>(options?.effortMin, EFFORTS, 'low')
+  const effortMax = oneOf<Effort>(options?.effortMax, EFFORTS, 'xhigh')
+  const chatMin = oneOf<Model>(options?.chatMin, ['haiku', 'sonnet', 'opus'], 'sonnet')
+  const steersAgents = options?.subagents !== false
+
+  // the judged prompt whose turn runs now, so its cost lands on its entry
+  let running: string | null = null
+  // a skill or command may carry an effort of its own: such a turn says nothing about the person's pick
+  let isCommand = false
+
+  on('session.start', async ($, e, next) => {
+    await update($, chat, c => ({ ...c, isJudging: false }))
+    const stored = await $.store.get('isOn').catch(() => null)
+    await update($, isOn, () => stored !== false)
+    await prune($).catch(() => undefined)
+    await $.command.register({ name: 'auto-model', description: t.description, argumentHint: 'on | off | switch | too-weak | too-strong | log | stats | report | test' })
+    return next(e)
+  })
+
+  on('command.run', { command: 'auto-model' }, async ($, e) => {
+    const [first = '', ...rest] = e.args.trim().split(/\s+/)
+    const word = verb(first)
+    const text =
+      word === 'on' ? (await turn($, true), t.turnedOn)
+      : word === 'off' ? (await turn($, false), t.turnedOff)
+      : word === 'switch' ? await takeSuggestion($, t)
+      : word === 'log' ? await showLog($, t)
+      : word === 'stats' ? await showStats($, t)
+      : word === 'report' ? report(t, await load($))
+      : word === 'too-weak' || word === 'too-strong' ? await rate($, t, word, rest.join(' '))
+      : word === 'test' ? await selfTest($, t)
+      : await status($, t)
+    return { text, isTextDisplayOnly: true as const }
+  })
+
+  on('prompt.submit', async ($, e, next) => {
+    if (!(await read($, isOn))) return next(e)
+    const isMidTurn = e.turnId !== undefined
+    if (!PERSON.has(e.origin.kind) || e.isMeta || isFromApp(ownWords(e.text))) {
+      // a notification or a schedule starts work nobody judged: the last prompt's "low" must not carry over to it
+      if (!isMidTurn) {
+        running = null
+        await update($, chat, c => ({ ...c, effort: null, reason: '' }))
+      }
+      return next(e)
+    }
+    const text = e.command ? `/${e.command.name} ${e.command.args}`.trim() : ownWords(e.text)
+    if (!text && !e.attachments?.length) return next(e)
+    if (!isMidTurn) {
+      isCommand = e.command !== undefined
+      running = null
+    }
+
+    const appModel = await $.session.model()
+    const top = family(appModel)
+    const history = await lastExchange($)
+    const chatId = await sessionId($)
+    const before = await read($, chat)
+    const ranOn = before.model ?? family(before.appModel)
+    if (ranOn && top && ranOn !== top && withoutWindow(before.appModel) !== withoutWindow(appModel)) await mark($, chatId, rank(top) > rank(ranOn) ? 'model-up' : 'model-down')
+    await update($, chat, c => {
+      const fresh = { ...c, isJudging: true, appModel, prompts: c.prompts + 1 }
+      // the person switched the model in the app: that is the chat's model now
+      if (c.appModel && withoutWindow(c.appModel) !== withoutWindow(appModel)) return { ...fresh, model: null, isSettled: true, suggestion: null }
+      // a chat already under way (resumed, or the mod came later) has its cache on the app's model
+      return c.prompts === 0 && history.hasReply ? { ...fresh, isSettled: true } : fresh
+    })
+    const start = await $.clock.now()
+    const attached = e.attachments?.length ? `\n[${e.attachments.length} attachment(s), not shown to you]` : ''
+    const v = await judge($, t, text + attached, history.text, 'chat').catch(() => null)
+    const now = await $.clock.now()
+
+    await update($, chat, c => {
+      const fresh = { ...c, isJudging: false }
+      // no answer: the app's own effort, never a leftover from the last prompt
+      if (!v) return isMidTurn ? fresh : { ...fresh, effort: null, reason: t.noVerdict }
+      const effort = effortFrom(v, effortMin, effortMax)
+      // typed into a running turn it may only raise the effort: the task under way still needs what it had
+      if (!isMidTurn || c.effort === null || EFFORTS.indexOf(effort) > EFFORTS.indexOf(c.effort)) Object.assign(fresh, { effort: isMidTurn && c.effort === null ? null : effort, reason: v.reason })
+      if (!top || isMidTurn) return fresh
+      if (!c.isSettled) {
+        if (v.isClear) {
+          const m = modelFrom(v, top, chatMin)
+          return { ...fresh, isSettled: true, model: m === top ? null : m }
+        }
+        return { ...fresh, isSettled: c.prompts >= OPEN_UNTIL }
+      }
+      return { ...fresh, suggestion: v.sure >= SURE && rank(v.model) > rank(c.model ?? top) ? v.model : null }
+    })
+    const c = await read($, chat)
+    if (v?.isRedo) await mark($, chatId, 'redo')
+    const runsOn = c.model ?? top
+    const id = newId(now)
+    if (!isMidTurn) running = id
+    await append($, {
+      id, time: now, chat: chatId, kind: 'chat', text: await excerpt($, text, 60), model: runsOn ? MODEL_NAME[runsOn] : appModel, effort: c.isEffortByHand ? 'hand' : (c.effort ?? 'app'),
+      reason: v?.reason ?? '', sure: v?.sure ?? 0, ms: now - start, rules: RULES, ...(v ? {} : { isOutage: true }), ...(c.suggestion ? { suggestion: MODEL_NAME[c.suggestion] } : {}),
+    })
+    if (v && c.suggestion) $.ui.toast(t.suggests(MODEL_NAME[c.suggestion], v.reason))
+    return next(e)
+  })
+
+  on('agent.spawn', async ($, e, next) => {
+    // forks and teammates share a context or a role, a workflow or a plugin's agent brings its own settings
+    const hasOwnSettings = e.fork || e.isTeammate || e.workflow || e.resume || e.provider.plugin !== 'engine'
+    const top = family(e.parentModel)
+    if (!steersAgents || hasOwnSettings || !top || !(await read($, isOn))) return next(e)
+    const start = await $.clock.now()
+    const v = await judge($, t, `${e.description}\n\n${e.prompt}`, '', 'subagent').catch(() => null)
+    // a model the call names is a decision already made
+    const m = v ? modelFrom(v, top, 'haiku') : top
+    const model = e.model ?? (m === top ? undefined : m)
+    const effort = v ? effortFrom(v, effortMin, effortMax) : null
+    const judged = await $.clock.now()
+    const entry = effort ? { description: e.description, effort } : null
+    if (entry) waiting = [...waiting, entry].slice(-30)
+    try {
+      const r = await next(model === e.model ? e : { ...e, model })
+      if (r.deny !== undefined) return r
+      const text = await excerpt($, e.description, 60)
+      const chatId = await sessionId($)
+      const id = newId(judged)
+      if (r.agentId) {
+        if (effort && !agentEffort.has(r.agentId)) agentEffort.set(r.agentId, effort)
+        agentEntry.set(r.agentId, id)
+      }
+      const price = r.agentId ? openPrice.get(r.agentId) : undefined
+      const ranOn = family(r.model)
+      await append($, {
+        id, time: judged, chat: chatId, kind: 'subagent', text, model: ranOn ? MODEL_NAME[ranOn] : r.model, effort: effort ?? 'app', reason: v?.reason ?? '', sure: v?.sure ?? 0,
+        ms: judged - start, rules: RULES, ...(v ? {} : { isOutage: true }), ...(price === undefined ? {} : { price }),
+      })
+      return r
+    } finally {
+      waiting = waiting.filter(x => x !== entry)
+    }
+  })
+
+  on('turn.step', async function* ($, e, next) {
+    if (!(await read($, isOn))) return yield* next(e)
+    if (e.agentId !== undefined) {
+      const effort = canSwitchEffort(e.model) && e.effort !== undefined ? await effortOfAgent($, e.agentId) : null
+      return yield* next(effort ? { ...e, effort } : e)
+    }
+    let c = await read($, chat)
+    const isAppSwitch = c.appModel !== '' && withoutWindow(c.appModel) !== withoutWindow(e.model)
+    const seen = e.effort === undefined ? '' : String(e.effort)
+    const isNewEffort = e.index === 0 && !isCommand && seen !== '' && seen !== c.appEffort
+    const isHandEffort = isNewEffort && !isAppSwitch && c.appEffort !== ''
+    if (isAppSwitch || isNewEffort) {
+      const ranOn = c.model ?? family(c.appModel)
+      const to = family(e.model)
+      if (isAppSwitch && ranOn && to && ranOn !== to) await mark($, await sessionId($), rank(to) > rank(ranOn) ? 'model-up' : 'model-down')
+      const byHand = EFFORTS.indexOf(seen as Effort)
+      const byMod = c.effort === null ? -1 : EFFORTS.indexOf(c.effort)
+      if (isHandEffort && !c.isEffortByHand && byHand >= 0 && byMod >= 0 && byHand !== byMod) await mark($, await sessionId($), byHand > byMod ? 'effort-up' : 'effort-down')
+      await update($, chat, x => ({
+        ...x,
+        ...(isAppSwitch ? { appModel: e.model, model: null, isSettled: true, suggestion: null } : {}),
+        ...(isNewEffort ? { appEffort: seen } : {}),
+        ...(isHandEffort ? { isEffortByHand: true } : {}),
+      }))
+      if (isHandEffort) $.ui.toast(t.handEffort)
+      c = await read($, chat)
+    }
+    const model = c.model ? alias(c.model, e.model) : e.model
+    const maySet = c.effort !== null && !c.isEffortByHand && e.effort !== undefined && canSwitchEffort(model)
+    return yield* next(model === e.model && !maySet ? e : { ...e, model, ...(maySet && c.effort ? { effort: c.effort } : {}) })
+  })
+
+  on('turn.complete', async ($, e, next) => {
+    const price = e.usage ? listPrice(e.usage as Usage) : undefined
+    if (e.agentId !== undefined) {
+      const agent = e.agentId
+      agentEffort.delete(agent)
+      checked.delete(agent)
+      const id = agentEntry.get(agent)
+      if (price !== undefined) {
+        if (id) await amend($, id, x => ({ ...x, price: (x.price ?? 0) + price }))
+        else openPrice.set(agent, (openPrice.get(agent) ?? 0) + price)
+      }
+      return next(e)
+    }
+    const id = running
+    running = null
+    if (id !== null) {
+      const { appModel } = await read($, chat)
+      const priceOnAppModel = e.usage && family(appModel) ? listPrice({ ...(e.usage as Usage), model: appModel }) : undefined
+      await amend($, id, x => {
+        const y = { ...x, ...(price === undefined ? {} : { price }), ...(priceOnAppModel === undefined ? {} : { priceOnAppModel }) }
+        return e.isAborted ? withMark(y, 'aborted') : y
+      })
+    }
+    return next(e)
+  })
+
+  on('ui.render', { component: 'SessionMode' }, async ($, e, next) => {
+    const c = await read($, chat)
+    const isActive = await read($, isOn)
+    const below = await next(e)
+    const { Box, Button, Text } = $.ui.resolve(e)
+    const model = c.model ?? family(c.appModel)
+    const parts = [model && MODEL_NAME[model], c.isEffortByHand ? t.footerHand : c.effort && t.effort[c.effort]].filter(Boolean)
+    const text = !isActive ? t.footerOff : c.isJudging ? t.footerJudging : parts.length ? `Auto: ${parts.join(' · ')}` : t.footerReady
+    return (
+      <Box flexDirection="row" alignItems="center" gap={1}>
+        <Button key="toggle" plain dimColor={!isActive} label={text} onPress={() => turn($, !isActive)} />
+        {isActive && c.suggestion ? <Button key="switch" plain label={`→ ${MODEL_NAME[c.suggestion]}?`} onPress={async () => $.ui.toast(await takeSuggestion($, t))} /> : null}
+        {below ?? <Text>{''}</Text>}
+      </Box>
+    )
+  })
+}
