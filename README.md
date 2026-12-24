@@ -82,6 +82,34 @@ Type `/flightdeck` to open a pane that shows what is going on: model and effort,
 
 *Screenshot by [scasella](https://github.com/scasella/claude-flightdeck), MIT license. It shows the terminal version. The desktop app draws the same content in its own style.*
 
+#### How to read the pane
+
+**Where are my usage limits?** In the top box, on the line that starts with the cost. The example below means: 52% of the 5-hour limit is used and it resets in 2 hours, 7% of the weekly limit is used and it resets in 6 days and 11 hours.
+
+```text
+effort ■ ■ □ □ medium    mode auto    148 req
+ctx ▰▰▰▰▱▱▱▱▱▱ 44%  174k/400k  ⟲3
+$31.33   5h ▰▰▰▱▱ 52% ↻2h00m   7d ▱▱▱▱▱ 7% ↻6d11h
+last req  ttft 2.0s
+```
+
+| You see | It means |
+|---|---|
+| `effort`, `mode`, `148 req` | Current effort, permission mode and the number of requests to the model so far |
+| `ctx 44% 174k/400k` | How full the chat's memory is. Shortly before 100%, Claude Code summarizes the chat. |
+| `⟲3` | The chat has been summarized 3 times |
+| `$31.33` | Estimated cost of this session at API prices. With a subscription, this is not an extra bill. |
+| `5h 52% ↻2h00m` | **5-hour limit:** share already used, and the time until it resets |
+| `7d 7% ↻6d11h` | **Weekly limit:** share already used, and the time until it resets |
+| `ttft 2.0s` | How long the last request took until the answer began |
+| **GATE** | Permission checks. Green: allowed without asking. Blue: approved by auto mode or by you. Amber: waiting. Red: denied. |
+| `file`, `shell`, `other` | The same checks by kind of tool. Select one to see its latest checks. |
+| **Session log** | Your messages, subagents, edits and errors, with the time |
+
+The limits belong to your whole plan, not only to this chat. They appear after the first answer and only if your plan reports them. The pane shows the first two. From 80% the bar changes to the warning color. A narrow pane hides the reset times, a very narrow one also a limit, so drag it wider if something is missing.
+
+#### Settings
+
 By default the pane opens with every session. If you prefer to open it yourself, turn off **Open on start** in the plugin's settings. `setup.sh` does that for you.
 
 Together with auto-model it shows the model that really runs, not the one set in the app.
