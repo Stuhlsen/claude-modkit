@@ -13,7 +13,7 @@ main() {
   if claude plugin marketplace list 2>/dev/null | grep -q "stuhlsen-mods"; then
     claude plugin marketplace update stuhlsen-mods
   else
-    claude plugin marketplace add Stuhlsen/claude-code-desktop-mods
+    claude plugin marketplace add Stuhlsen/claude-modkit
   fi
 
   installed="$(claude plugin list 2>/dev/null || true)"

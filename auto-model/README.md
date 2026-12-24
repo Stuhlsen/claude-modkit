@@ -5,7 +5,7 @@ Picks a model and an effort that fit the work, so easy work does not run on the 
 **Install:** follow the [steps for the desktop app](../README.md#install-in-the-desktop-app), or in a terminal session:
 
 ```
-/plugin install auto-model --marketplace Stuhlsen/claude-code-desktop-mods
+/plugin install auto-model --marketplace Stuhlsen/claude-modkit
 ```
 
 ## What it does

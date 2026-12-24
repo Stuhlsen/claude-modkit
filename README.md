@@ -1,6 +1,6 @@
-# Claude Code desktop mods
+# claude-modkit
 
-Three mods that make the **Code tab of the Claude desktop app** easier to follow and easier on your usage. One catalog, plain instructions, no terminal needed.
+Three mods for Claude Code that make the **Code tab of the Claude desktop app** easier to follow and easier on your usage. One catalog, plain instructions, no terminal needed.
 
 | Mod | What you get | Made by |
 |---|---|---|
@@ -19,7 +19,7 @@ You need the [Claude desktop app](https://code.claude.com/docs/en/desktop-quicks
 1. Open the **Code** tab and start a local session.
 2. Type `/status` and check the **Claude Code** row. It should say 2.1.308 or newer. If not, update the app.
 3. Click **+** next to the prompt box and open the plugin browser: **Add plugins**, or **Plugins** and then **Browse plugins**.
-4. Add this marketplace: `Stuhlsen/claude-code-desktop-mods`
+4. Add this marketplace: `Stuhlsen/claude-modkit`
 5. Pick the mods you want and install them for your user account.
 6. Type `/reload-plugins`, or start a new session.
 
@@ -31,7 +31,7 @@ The menu entries differ a little between app versions. The official guide is [In
 This needs the separate [`claude` command](https://code.claude.com/docs/en/quickstart). Mods installed this way show up in the desktop app too.
 
 ```sh
-claude plugin marketplace add Stuhlsen/claude-code-desktop-mods
+claude plugin marketplace add Stuhlsen/claude-modkit
 claude plugin install auto-model@stuhlsen-mods
 claude plugin install plan-progress@stuhlsen-mods
 claude plugin install flightdeck@stuhlsen-mods
@@ -115,7 +115,7 @@ claude plugin uninstall auto-model@stuhlsen-mods
 - **Tested on** Windows 11 with Claude Code 2.1.355 (desktop app) and 2.1.308 (terminal). Reports from macOS and Linux are welcome.
 - **Nothing happens after installing?** Type `/reload-plugins`. If that does not help, see [Why a mod does nothing](https://code.claude.com/docs/en/plugins/mods/troubleshoot#find-out-why-a-mod-does-nothing).
 
-Something is wrong or unclear? [Open an issue](https://github.com/Stuhlsen/claude-code-desktop-mods/issues). Wrong picks by auto-model are especially useful: tell us the message, what it picked and what would have been right. Please leave out private details.
+Something is wrong or unclear? [Open an issue](https://github.com/Stuhlsen/claude-modkit/issues). Wrong picks by auto-model are especially useful: tell us the message, what it picked and what would have been right. Please leave out private details.
 
 If this helped you, a star helps others find it.
 
