@@ -9,7 +9,7 @@ Four mods for Claude Code that make the **Code tab of the Claude desktop app** e
 | **[flightdeck](#flightdeck)** | A side pane with model, context, cost, permission checks and subagents | [scasella](https://github.com/scasella/claude-flightdeck) |
 | **[catch-me-up](#catch-me-up)** | A side pane that sums up the chat, so you find your way back after a break | [oliverow](https://github.com/oliverow/catch-me-up) |
 
-New to Claude Code? Start with **[Getting started](docs/getting-started.md)**. It explains the app, models, effort and mods in plain words.
+New to Claude Code? Start with **[Getting started](docs/getting-started.md)**. It explains the app, models, effort and mods in plain words. For better results, see [Recommended skills](#recommended-skills).
 
 > This is a community project. It is not made, endorsed or supported by Anthropic.
 
@@ -130,6 +130,37 @@ What it costs: one short Haiku request per update, on your own plan.
 By default the pane opens with every session. Turn off **Open the pane when a session starts** if you prefer to open it yourself. `setup.sh` does that for you.
 
 **Together with flightdeck:** Claude Code shows [one mod pane at a time](https://github.com/anthropics/claude-code/issues/103696) and turns the others into tabs. Switch with `/flightdeck` and `/catch-me-up`.
+
+## Recommended skills
+
+A skill is a saved set of instructions that Claude follows for a certain kind of task. These are not mods and not part of this catalog. They are our picks for newcomers, sorted by the moment they help.
+
+| When | Skill | What it does for you |
+|---|---|---|
+| Before building | [grill-me](https://github.com/mattpocock/skills) by Matt Pocock | Asks you questions until it is clear what you want, and suggests an answer to each |
+| While building | [frontend-design](https://github.com/anthropics/claude-plugins-official/tree/main/plugins/frontend-design) by Anthropic | Web pages and interfaces look less like a default template |
+| After building | `/code-review`, built in | Looks for bugs in your changes |
+| Before publishing | `/security-review`, built in | Looks for security problems in your changes |
+
+**grill-me** needs [Node.js](https://nodejs.org). Run this in a terminal, then start a new session and type `/grill-me`:
+
+```sh
+npx skills add mattpocock/skills --skill grill-me --skill grilling -g -a claude-code
+```
+
+`grilling` holds the actual instructions, so install both. With `-g` the skill works in every folder. Without it, only in the project folder you run the command in.
+
+**frontend-design:** in the app's plugin browser, search for `frontend-design` and install it. From a terminal:
+
+```sh
+claude plugin install frontend-design@claude-plugins-official
+```
+
+If it is not found, run `claude plugin marketplace add anthropics/claude-plugins-official` first.
+
+**The two built-in commands** need a project that uses [Git](https://git-scm.com), and like any request they count toward your usage limit.
+
+Unlike the mods above, these skills are **not pinned to a reviewed version**: you get what their authors publish now. A skill can make Claude run things, so read it before you install it.
 
 ## Is this safe?
 
